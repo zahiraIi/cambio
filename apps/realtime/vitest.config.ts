@@ -10,7 +10,7 @@ export default defineConfig({
           GAME_TOKEN_SECRET: 'test-game-token-secret-0123456789abcdef',
           WEBHOOK_SECRET: 'test-webhook-secret-0123456789abcdef',
           ALLOWED_ORIGINS: 'https://play.example,https://other.example',
-          WEB_API_URL: 'https://accounts.example',
+          WEB_API_URL: '',
         },
       },
     }),

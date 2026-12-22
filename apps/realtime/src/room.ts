@@ -1,11 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { CommandCtx, EngineCommand, EngineEvent, GameCommand, S2C } from '@cambio/engine';
-import { applyCommand, C2SSchema, createSeed, eventsForSeat, projectForSeat } from '@cambio/engine';
+import { applyCommand, C2SSchema, createSeed, eventsForSeat, projectForSeat, removeSeat } from '@cambio/engine';
 import { z } from 'zod';
 import type { Player } from './auth.ts';
 import { botCommand, planBots } from './bots.ts';
 import { newRecord, RecordStore, type RoomRecord } from './record.ts';
-import { type Due, nextDue } from './schedule.ts';
+import { DELAYS, type Due, nextDue } from './schedule.ts';
+import { buildReport, deliver, retryDelay } from './settlement.ts';
 import { CLOSE, type CloseCode, PLAYER_HEADER, refuse, upgraded } from './sockets.ts';
 
 const MAX_MESSAGE_BYTES = 4096;
@@ -61,6 +62,8 @@ export class CambioRoom extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
     void ctx.blockConcurrencyWhile(async () => {
       this.alarmAtMs = await ctx.storage.getAlarm();
+      // A restart drops every socket without a close event.
+      this.refreshPresence();
     });
   }
 
@@ -90,7 +93,7 @@ export class CambioRoom extends DurableObject<Env> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [player.userId]);
     server.serializeAttachment({ player, seatId, connectedAtMs: this.now() } satisfies Attachment);
-    this.arm();
+    this.refreshPresence();
     if (seatId) this.sendSnapshot(server, seatId);
     return upgraded(client);
   }
@@ -137,16 +140,47 @@ export class CambioRoom extends DurableObject<Env> {
   override webSocketClose(socket: WebSocket, code: number, reason: string): void {
     // 1005 and 1006 are reserved and may not be sent back.
     close(socket, code === 1005 || code === 1006 ? 1000 : code, reason);
+    this.refreshPresence(socket);
   }
 
   override webSocketError(socket: WebSocket): void {
     close(socket, 1011, 'Connection error');
+    this.refreshPresence(socket);
+  }
+
+  /** Records who is connected. Saves only when that has changed. */
+  private refreshPresence(leaving?: WebSocket): void {
+    if (!this.record) return;
+    const open = this.ctx.getWebSockets()
+      .filter((socket) => socket !== leaving && socket.readyState === WebSocket.OPEN);
+    const present = new Set(open.map((socket) => attachmentOf(socket).seatId));
+    const nowMs = this.now();
+    const awaySinceMs: Record<string, number> = {};
+    for (const seatId of Object.keys(this.record.players)) {
+      if (!present.has(seatId)) awaySinceMs[seatId] = this.record.awaySinceMs[seatId] ?? nowMs;
+    }
+    const emptySinceMs = open.length > 0 ? null : this.record.emptySinceMs ?? nowMs;
+
+    const before = this.record.awaySinceMs;
+    const isSame = emptySinceMs === this.record.emptySinceMs
+      && Object.keys(before).length === Object.keys(awaySinceMs).length
+      && Object.keys(awaySinceMs).every((seatId) => seatId in before);
+    if (isSame) return this.arm();
+    const next = { ...this.record, awaySinceMs, emptySinceMs };
+    try {
+      this.save(next);
+    } catch (error) {
+      // Presence is worked out again after a restart, so losing it must not lock players out.
+      console.error('presence not saved', error instanceof Error ? error.message : error);
+      this.record = next;
+      this.arm();
+    }
   }
 
   // ------------------------------------------------------------------ alarms
 
   /** Handles everything due, oldest first and at its own time, so a late alarm replays in order. */
-  override alarm(): void {
+  override async alarm(): Promise<void> {
     this.alarmAtMs = null;
     this.isHandlingAlarm = true;
     let retryAtMs: number | null = null;
@@ -154,7 +188,7 @@ export class CambioRoom extends DurableObject<Env> {
       for (let i = 0; this.record && i < MAX_DUE_PER_ALARM; i++) {
         const due = nextDue(this.record);
         if (!due || due.atMs > this.now()) break;
-        this.handle(due);
+        await this.handle(due);
       }
     } catch (error) {
       // Most likely the daily write quota. Without another alarm the match would stop for good.
@@ -166,23 +200,76 @@ export class CambioRoom extends DurableObject<Env> {
     else this.setAlarm(retryAtMs);
   }
 
-  private handle(due: Due): void {
-    if (due.kind === 'TIMEOUT') {
-      this.commit({ type: 'TIMEOUT' }, { seatId: null }, { nowMs: due.atMs });
-      return;
+  private async handle(due: Due): Promise<void> {
+    switch (due.kind) {
+      case 'TIMEOUT':
+        this.commit({ type: 'TIMEOUT' }, { seatId: null }, { nowMs: due.atMs });
+        return;
+      case 'BOT_TURN':
+      case 'BOT_SNAP':
+        return this.playBot(due.kind === 'BOT_TURN' ? 'turn' : 'snap', due.atMs);
+      case 'FREE_SEAT':
+        return this.freeSeat(due.seatId);
+      case 'SETTLE':
+        return this.settle();
+      case 'CLOSE':
+        return this.closeRoom();
     }
-    const which = due.kind === 'BOT_TURN' ? 'turn' : 'snap';
+  }
+
+  private playBot(which: 'turn' | 'snap', nowMs: number): void {
     const plan = this.record!.bots[which]!;
-    const action = botCommand(this.record!, plan, due.atMs);
+    const action = botCommand(this.record!, plan, nowMs);
     const spend = (next: RoomRecord) => {
       next.bots[which] = null;
     };
     const rejected = !action || this.commit(
       { ...action, clientCmdId: crypto.randomUUID(), expectedSeq: this.record!.state.seq } as GameCommand,
-      { seatId: plan.seatId }, { nowMs: due.atMs, amend: spend },
+      { seatId: plan.seatId }, { nowMs, amend: spend },
     );
     // A plan can be overtaken, for example by a faster snap. Forget it or it would stay due.
     if (rejected) this.amend(spend);
+  }
+
+  private freeSeat(seatId: string): void {
+    this.amend((next) => {
+      const { userId } = next.players[seatId]!;
+      next.state = removeSeat(next.state, seatId);
+      delete next.players[seatId];
+      delete next.awaySinceMs[seatId];
+      // Otherwise a repeated JOIN_SEAT would be answered as if the seat were still theirs.
+      delete next.acks[userId];
+    });
+    this.broadcast([]);
+  }
+
+  private async settle(): Promise<void> {
+    const { body, attempts, firstAtMs } = this.record!.settlement!;
+    const nowMs = this.now();
+    if (nowMs - firstAtMs >= DELAYS.retryForMs) {
+      console.error('gave up delivering a result', this.record!.state.matchId);
+      this.amend((next) => {
+        next.settlement = null;
+      });
+      return;
+    }
+    // Saved before trying, so a crash during delivery still backs off.
+    this.amend((next) => {
+      next.settlement = { body, firstAtMs, attempts: attempts + 1, nextAtMs: nowMs + retryDelay(attempts + 1) };
+    });
+    if (await deliver(body, this.env.WEB_API_URL, this.env.WEBHOOK_SECRET)) {
+      this.amend((next) => {
+        next.settlement = null;
+      });
+    }
+  }
+
+  private async closeRoom(): Promise<void> {
+    for (const socket of this.ctx.getWebSockets()) close(socket, CLOSE.ROOM_CLOSED, 'Room closed');
+    this.record = null;
+    this.rejections.clear();
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
   }
 
   /** Sets the alarm if something is due before it. Every other change of plan costs no write. */
@@ -236,8 +323,10 @@ export class CambioRoom extends DurableObject<Env> {
       if (sender) {
         const acks = [...(next.acks[sender.userId] ?? []), { clientCmdId: sender.clientCmdId, seq: next.state.seq }];
         next.acks[sender.userId] = acks.slice(-SAVED_ACKS);
+        next.lastHumanMoveMs = nowMs;
       }
       o.amend?.(next);
+      if (next.state.phase === 'SHOWDOWN') this.recordResult(next, nowMs);
       planBots(next, nowMs, Math.random, Number(this.env.BOT_DELAY_SCALE));
     });
 
@@ -249,6 +338,15 @@ export class CambioRoom extends DurableObject<Env> {
     if (sender) send(sender.socket, accepted(sender.clientCmdId, result.nextState.seq));
     this.broadcast(result.events, newcomer?.seatId);
     return null;
+  }
+
+  private recordResult(next: RoomRecord, nowMs: number): void {
+    next.finishedAtMs = nowMs;
+    if (this.env.WEB_API_URL) {
+      next.settlement = { body: JSON.stringify(buildReport(next)), attempts: 0, nextAtMs: nowMs, firstAtMs: nowMs };
+    } else {
+      console.warn('WEB_API_URL is not set, so this result is not delivered');
+    }
   }
 
   /** Edits a copy of the record and saves it. */

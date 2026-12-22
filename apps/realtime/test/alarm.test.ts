@@ -2,17 +2,16 @@ import { abortAllDurableObjects, runDurableObjectAlarm } from 'cloudflare:test';
 import type { BotMemory, RoomState } from '@cambio/engine';
 import { decideTurn, observe } from '@cambio/engine';
 import { describe, expect, it } from 'vitest';
-import type { TestClient } from './client.ts';
+import { TestClient } from './client.ts';
 import {
-  advance, alarmTime, inside, readRecord, readState, seatedRoom, setClock, startedRoom, stubFor,
+  advance, alarmTime, inside, readRecord, readState, seatedRoomAt, setClock, startedRoom, stubFor,
 } from './rooms.ts';
 
 const START = 5_000_000_000_000;
 
 /** One human and three bots, on a fake clock so real alarms never interfere. */
 async function soloRoom(): Promise<{ code: string; me: TestClient }> {
-  const { code, clients: [me] } = await seatedRoom('ana');
-  await setClock(code, START);
+  const { code, clients: [me] } = await seatedRoomAt(START, 'ana');
   me!.send({ type: 'START_GAME', botCount: 3, botDifficulty: 'tactical' });
   await me!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
   return { code, me: me! };
@@ -53,8 +52,7 @@ async function playOut(code: string, clients: TestClient[], onState?: (s: RoomSt
 
 describe('the alarm', () => {
   it('plays a timed-out turn', async () => {
-    const { code, clients: [ana, ben] } = await seatedRoom('ana', 'ben');
-    await setClock(code, START);
+    const { code, clients: [ana, ben] } = await seatedRoomAt(START, 'ana', 'ben');
     ana!.send({ type: 'START_GAME' });
     await ben!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
     expect(await alarmTime(code)).toBe(START + 10_000);
@@ -75,8 +73,7 @@ describe('the alarm', () => {
   });
 
   it('catches up after a late alarm', async () => {
-    const { code, clients: [ana] } = await seatedRoom('ana', 'ben');
-    await setClock(code, START);
+    const { code, clients: [ana] } = await seatedRoomAt(START, 'ana', 'ben');
     ana!.send({ type: 'START_GAME' });
     await ana!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
     await advance(code, 95_000);
@@ -98,6 +95,7 @@ describe('the alarm', () => {
     const before = await readRecord(code);
     await abortAllDurableObjects();
     expect(await alarmTime(code)).not.toBeNull();
+    await (await TestClient.connect(code, 'ana')).next('STATE_SNAPSHOT');
     while ((await readState(code)).seq === before.state.seq) nowMs = await advance(code);
     expect(before.bots.turn!.seatId).toBe('bot-1');
     expect(nowMs).toBeLessThanOrEqual(before.bots.turn!.atMs);

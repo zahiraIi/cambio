@@ -26,6 +26,8 @@ export interface RoomRecord {
   awaySinceMs: Record<string, number>;
   /** Since when no human has been connected. */
   emptySinceMs: number | null;
+  /** When a human last had a command accepted. */
+  lastHumanMoveMs: number | null;
   finishedAtMs: number | null;
   bots: {
     memories: Record<string, BotMemory>;
@@ -34,6 +36,7 @@ export interface RoomRecord {
     /** The last discard bots considered snapping. They get one chance at each. */
     consideredDiscardSeq: number | null;
   };
+  /** A result waiting to reach the accounts service. */
   settlement: { body: string; attempts: number; nextAtMs: number; firstAtMs: number } | null;
 }
 
@@ -48,6 +51,7 @@ export function newRecord(roomCode: string, config: Partial<GameConfig>, nowMs: 
     acks: {},
     awaySinceMs: {},
     emptySinceMs: nowMs,
+    lastHumanMoveMs: null,
     finishedAtMs: null,
     bots: { memories: {}, turn: null, snap: null, consideredDiscardSeq: null },
     settlement: null,

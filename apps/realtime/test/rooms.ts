@@ -11,6 +11,8 @@ export interface Insides {
   now: () => number;
   record: RoomRecord | null;
   store: RecordStore;
+  alarmAtMs: number | null;
+  env: Env;
 }
 
 export const stubFor = (code: string) => env.ROOMS.get(env.ROOMS.idFromName(code));
@@ -69,9 +71,23 @@ export function playUntil(start: RoomState, phase: Phase): RoomState {
   return s;
 }
 
+export interface TestRoom { code: string; clients: TestClient[] }
+
 /** A room whose named players have joined, in seat order. */
-export async function seatedRoom(...names: string[]): Promise<{ code: string; clients: TestClient[] }> {
+export const seatedRoom = (...names: string[]): Promise<TestRoom> => seat(null, names);
+/** The same, on a clock that only moves when told to. */
+export const seatedRoomAt = (nowMs: number, ...names: string[]): Promise<TestRoom> => seat(nowMs, names);
+
+async function seat(nowMs: number | null, names: string[]): Promise<TestRoom> {
   const code = await createRoom();
+  if (nowMs !== null) {
+    await inside(code, async (room, ctx) => {
+      room.now = () => nowMs;
+      // Creating the room set an alarm by the real clock.
+      room.alarmAtMs = null;
+      await ctx.storage.deleteAlarm();
+    });
+  }
   const clients: TestClient[] = [];
   for (const name of names) {
     const client = await TestClient.connect(code, name);
@@ -84,8 +100,11 @@ export async function seatedRoom(...names: string[]): Promise<{ code: string; cl
   return { code, clients };
 }
 
-export async function startedRoom(...names: string[]): Promise<{ code: string; clients: TestClient[] }> {
-  const room = await seatedRoom(...names);
+export const startedRoom = async (...names: string[]): Promise<TestRoom> => start(await seatedRoom(...names));
+export const startedRoomAt = async (nowMs: number, ...names: string[]): Promise<TestRoom> =>
+  start(await seatedRoomAt(nowMs, ...names));
+
+async function start(room: TestRoom): Promise<TestRoom> {
   room.clients[0]!.send({ type: 'START_GAME' });
   await Promise.all(room.clients.map((c) => c.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK')));
   return room;
@@ -106,4 +125,13 @@ export async function advance(code: string, lateByMs = 0): Promise<number> {
   await setClock(code, at + lateByMs);
   await runDurableObjectAlarm(stubFor(code));
   return at + lateByMs;
+}
+
+/** Waits for something that happens in the background. */
+export async function until(check: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('condition never became true');
 }
