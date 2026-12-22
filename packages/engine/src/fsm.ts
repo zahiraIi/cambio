@@ -1,0 +1,272 @@
+import { discardCard, drawFromDeck, findSeat, log, markKnown } from './cards.ts';
+import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
+import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
+import { endTurn, enterPhase, passTurn } from './turns.ts';
+import type { Cosmetics, GameConfig, Phase, RoomState, Seat } from './types.ts';
+import { HAND_SIZE, INIT_PEEK_MS, INIT_PEEK_SLOTS, MAX_SEATS, MIN_SEATS } from './types.ts';
+
+export interface CommandCtx {
+  /** The authenticated sender, or null for the host's `TIMEOUT`. */
+  seatId: string | null;
+  nowMs: number;
+  /** Required for `START_GAME`. */
+  seed?: string;
+  /** Required for `JOIN_SEAT`. */
+  joiner?: { displayName: string; cosmetics: Cosmetics | null };
+}
+
+export type ApplyResult =
+  | { ok: true; nextState: RoomState; events: EngineEvent[] }
+  | { ok: false; reason: RejectReason };
+
+export function createRoom(matchId: string, config: Partial<GameConfig> = {}): RoomState {
+  return {
+    matchId,
+    config: { jokers: true, blackKingValue: 10, ...config },
+    seq: 0,
+    phase: 'LOBBY',
+    seats: [],
+    turnSeatId: null,
+    turnCount: 0,
+    deadlineMs: null,
+    deck: [],
+    discard: [],
+    drawn: null,
+    ability: null,
+    snapWindow: null,
+    give: null,
+    cambio: null,
+    peeks: [],
+    seed: null,
+    seedHash: null,
+    shuffleCount: 0,
+    result: null,
+  };
+}
+
+/** Frees a lobby seat. Once a match has started, seats stay and timeouts play for them. */
+export function removeSeat(state: RoomState, seatId: string): RoomState {
+  if (state.phase !== 'LOBBY' || !findSeat(state, seatId)) return state;
+  return {
+    ...state,
+    seq: state.seq + 1,
+    seats: state.seats.filter((seat) => seat.seatId !== seatId),
+  };
+}
+
+export function applyCommand(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): ApplyResult {
+  const blocked = checkAllowed(state, cmd, ctx);
+  if (blocked) return { ok: false, reason: blocked };
+
+  const draft = structuredClone(state);
+  draft.seq += 1;
+  const events: EngineEvent[] = [];
+  const reason = dispatch(draft, cmd, ctx, events);
+  return reason ? { ok: false, reason } : { ok: true, nextState: draft, events };
+}
+
+/** The phase in which the player whose turn it is may send each command. */
+const TURN_PHASE: Partial<Record<EngineCommand['type'], Phase>> = {
+  DRAW_DECK: 'DRAW',
+  DRAW_DISCARD: 'DRAW',
+  CALL_CAMBIO: 'DRAW',
+  DISCARD_DRAWN: 'DECIDE',
+  SWAP_DRAWN_WITH_SLOT: 'DECIDE',
+};
+
+function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): RejectReason | null {
+  if (cmd.type === 'TIMEOUT') {
+    if (state.deadlineMs === null) return 'WRONG_PHASE';
+    return ctx.nowMs < state.deadlineMs ? 'NOT_EXPIRED' : null;
+  }
+  if (cmd.type === 'JOIN_SEAT') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
+  if (!findSeat(state, ctx.seatId)) return 'NOT_SEATED';
+  if (cmd.expectedSeq !== state.seq) return 'STALE_SEQ';
+  if (cmd.type === 'START_GAME') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
+  if (state.phase !== TURN_PHASE[cmd.type]) return 'WRONG_PHASE';
+  return ctx.seatId === state.turnSeatId ? null : 'NOT_YOUR_TURN';
+}
+
+function dispatch(
+  draft: RoomState, cmd: EngineCommand, ctx: CommandCtx, events: EngineEvent[],
+): RejectReason | null {
+  switch (cmd.type) {
+    case 'JOIN_SEAT':
+      return joinSeat(draft, cmd, ctx, events);
+    case 'START_GAME':
+      return startGame(draft, cmd, ctx, events);
+    case 'DRAW_DECK':
+      return drawDeck(draft, ctx.nowMs, events);
+    case 'DRAW_DISCARD':
+      return drawDiscard(draft, ctx.nowMs, events);
+    case 'DISCARD_DRAWN':
+      return discardDrawn(draft, ctx.nowMs, events);
+    case 'SWAP_DRAWN_WITH_SLOT':
+      return swapDrawn(draft, cmd.slotIndex, ctx.nowMs, events);
+    case 'CALL_CAMBIO':
+      return callCambio(draft, ctx.nowMs, events);
+    case 'TIMEOUT':
+      return applyTimeout(draft, ctx.nowMs, events);
+    default:
+      return 'WRONG_PHASE';
+  }
+}
+
+// ----------------------------------------------------------------------- lobby
+
+const freeIndex = (draft: RoomState): number | undefined =>
+  Array.from({ length: MAX_SEATS }, (_, i) => i)
+    .find((i) => draft.seats.every((seat) => seat.seatIndex !== i));
+
+function addSeat(draft: RoomState, seat: Omit<Seat, 'slots'>): void {
+  draft.seats.push({ ...seat, slots: [] });
+  draft.seats.sort((a, b) => a.seatIndex - b.seatIndex);
+}
+
+function joinSeat(
+  draft: RoomState, cmd: CommandOf<'JOIN_SEAT'>, ctx: CommandCtx, events: EngineEvent[],
+): RejectReason | null {
+  if (!ctx.seatId || !ctx.joiner) throw new Error('JOIN_SEAT needs ctx.seatId and ctx.joiner');
+  if (findSeat(draft, ctx.seatId)) return 'ALREADY_SEATED';
+  const seatIndex = cmd.seatIndex ?? freeIndex(draft);
+  if (seatIndex === undefined || draft.seats.length >= MAX_SEATS) return 'ROOM_FULL';
+  if (draft.seats.some((seat) => seat.seatIndex === seatIndex)) return 'SEAT_TAKEN';
+  addSeat(draft, { seatId: ctx.seatId, seatIndex, ...ctx.joiner, isBot: false, difficulty: null });
+  log(draft, events, ctx.nowMs, { type: 'PLAYER_JOINED', seatId: ctx.seatId });
+  return null;
+}
+
+function startGame(
+  draft: RoomState, cmd: CommandOf<'START_GAME'>, ctx: CommandCtx, events: EngineEvent[],
+): RejectReason | null {
+  if (!ctx.seed) throw new Error('START_GAME needs ctx.seed');
+  if (draft.seats[0]!.seatId !== ctx.seatId) return 'NOT_HOST';
+  const botCount = cmd.botCount ?? 0;
+  if (draft.seats.length + botCount > MAX_SEATS) return 'ROOM_FULL';
+  if (draft.seats.length + botCount < MIN_SEATS) return 'NOT_ENOUGH_PLAYERS';
+  addBots(draft, botCount, cmd.botDifficulty ?? 'casual');
+
+  draft.seed = ctx.seed;
+  draft.seedHash = hashSeed(ctx.seed);
+  draft.deck = shuffleCards(buildDeck(draft.config), ctx.seed, 0);
+  draft.shuffleCount = 1;
+  for (let round = 0; round < HAND_SIZE; round++) {
+    for (const seat of draft.seats) seat.slots.push(draft.deck.pop()!);
+  }
+  const opening = draft.deck.pop()!;
+  opening.knownBy = draft.seats.map((seat) => seat.seatId);
+  draft.discard = [opening];
+
+  log(draft, events, ctx.nowMs, { type: 'GAME_STARTED', seatId: ctx.seatId });
+  enterPhase(draft, 'INIT_PEEK', ctx.nowMs);
+  for (const { seatId, slots } of draft.seats) {
+    for (const slotIndex of INIT_PEEK_SLOTS) {
+      const card = slots[slotIndex]!;
+      markKnown(card, seatId);
+      draft.peeks.push({
+        viewerSeatId: seatId, seatId, slotIndex, cardId: card.id, expiresAtMs: draft.deadlineMs!,
+      });
+      events.push({
+        audience: seatId,
+        peek: { seatId, slotIndex, card: { rank: card.rank, suit: card.suit }, durationMs: INIT_PEEK_MS },
+      });
+    }
+  }
+  return null;
+}
+
+function addBots(draft: RoomState, count: number, difficulty: Seat['difficulty']): void {
+  let number = 0;
+  for (let added = 0; added < count; added++) {
+    do number += 1; while (findSeat(draft, `bot-${number}`));
+    addSeat(draft, {
+      seatId: `bot-${number}`, seatIndex: freeIndex(draft)!, displayName: `Bot ${added + 1}`,
+      cosmetics: null, isBot: true, difficulty,
+    });
+  }
+}
+
+// ----------------------------------------------------------------------- turns
+
+function drawDeck(
+  draft: RoomState, nowMs: number, events: EngineEvent[], timedOut?: true,
+): null {
+  const card = drawFromDeck(draft, events, nowMs);
+  markKnown(card, draft.turnSeatId!);
+  draft.drawn = { card, source: 'DECK' };
+  log(draft, events, nowMs, { type: 'DREW_DECK', seatId: draft.turnSeatId, ...(timedOut && { timedOut }) });
+  enterPhase(draft, 'DECIDE', nowMs);
+  return null;
+}
+
+function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): RejectReason | null {
+  const card = draft.discard.pop();
+  if (!card) return 'INVALID_TARGET';
+  draft.drawn = { card, source: 'DISCARD' };
+  log(draft, events, nowMs, {
+    type: 'DREW_DISCARD', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
+  });
+  enterPhase(draft, 'DECIDE', nowMs);
+  return null;
+}
+
+function discardDrawn(
+  draft: RoomState, nowMs: number, events: EngineEvent[], timedOut?: true,
+): null {
+  const { card } = draft.drawn!;
+  draft.drawn = null;
+  discardCard(draft, card);
+  log(draft, events, nowMs, {
+    type: 'DISCARDED', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
+    ...(timedOut && { timedOut }),
+  });
+  endTurn(draft, events, nowMs);
+  return null;
+}
+
+function swapDrawn(
+  draft: RoomState, slotIndex: number, nowMs: number, events: EngineEvent[],
+): RejectReason | null {
+  const { slots } = findSeat(draft, draft.turnSeatId)!;
+  const old = slots[slotIndex];
+  if (!old) return 'INVALID_TARGET';
+  slots[slotIndex] = draft.drawn!.card;
+  draft.drawn = null;
+  discardCard(draft, old);
+  log(draft, events, nowMs, {
+    type: 'SWAPPED', seatId: draft.turnSeatId, ownSlotIndex: slotIndex,
+    card: { rank: old.rank, suit: old.suit },
+  });
+  endTurn(draft, events, nowMs);
+  return null;
+}
+
+function callCambio(draft: RoomState, nowMs: number, events: EngineEvent[]): RejectReason | null {
+  if (draft.cambio) return 'WRONG_PHASE';
+  draft.cambio = { callerSeatId: draft.turnSeatId!, turnsLeft: draft.seats.length - 1 };
+  draft.snapWindow = null;
+  log(draft, events, nowMs, { type: 'CAMBIO_CALLED', seatId: draft.turnSeatId });
+  passTurn(draft, nowMs);
+  return null;
+}
+
+// -------------------------------------------------------------------- timeouts
+
+function applyTimeout(draft: RoomState, nowMs: number, events: EngineEvent[]): null {
+  switch (draft.phase) {
+    case 'INIT_PEEK':
+      draft.peeks = [];
+      draft.turnSeatId = draft.seats[0]!.seatId;
+      log(draft, events, nowMs, { type: 'TURNS_BEGAN', seatId: draft.turnSeatId });
+      enterPhase(draft, 'DRAW', nowMs);
+      break;
+    case 'DRAW':
+      drawDeck(draft, nowMs, events, true);
+      discardDrawn(draft, nowMs, events, true);
+      break;
+    case 'DECIDE':
+      discardDrawn(draft, nowMs, events, true);
+      break;
+  }
+  return null;
+}
