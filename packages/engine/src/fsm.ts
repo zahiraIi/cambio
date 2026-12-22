@@ -1,3 +1,4 @@
+import { abilityFor, declineAbility, useAbilityTarget } from './abilities.ts';
 import { discardCard, drawFromDeck, findSeat, log, markKnown } from './cards.ts';
 import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
 import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
@@ -60,6 +61,7 @@ export function applyCommand(state: RoomState, cmd: EngineCommand, ctx: CommandC
 
   const draft = structuredClone(state);
   draft.seq += 1;
+  draft.peeks = draft.peeks.filter((peek) => peek.expiresAtMs > ctx.nowMs);
   const events: EngineEvent[] = [];
   const reason = dispatch(draft, cmd, ctx, events);
   return reason ? { ok: false, reason } : { ok: true, nextState: draft, events };
@@ -72,6 +74,8 @@ const TURN_PHASE: Partial<Record<EngineCommand['type'], Phase>> = {
   CALL_CAMBIO: 'DRAW',
   DISCARD_DRAWN: 'DECIDE',
   SWAP_DRAWN_WITH_SLOT: 'DECIDE',
+  USE_ABILITY_TARGET: 'ABILITY',
+  DECLINE_ABILITY: 'ABILITY',
 };
 
 function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): RejectReason | null {
@@ -100,9 +104,13 @@ function dispatch(
     case 'DRAW_DISCARD':
       return drawDiscard(draft, ctx.nowMs, events);
     case 'DISCARD_DRAWN':
-      return discardDrawn(draft, ctx.nowMs, events);
+      return discardDrawn(draft, cmd.useAbility ?? true, ctx.nowMs, events);
     case 'SWAP_DRAWN_WITH_SLOT':
       return swapDrawn(draft, cmd.slotIndex, ctx.nowMs, events);
+    case 'USE_ABILITY_TARGET':
+      return useAbilityTarget(draft, cmd, ctx.nowMs, events);
+    case 'DECLINE_ABILITY':
+      return declineAbility(draft, ctx.nowMs, events);
     case 'CALL_CAMBIO':
       return callCambio(draft, ctx.nowMs, events);
     case 'TIMEOUT':
@@ -211,16 +219,22 @@ function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): Re
 }
 
 function discardDrawn(
-  draft: RoomState, nowMs: number, events: EngineEvent[], timedOut?: true,
+  draft: RoomState, useAbility: boolean, nowMs: number, events: EngineEvent[], timedOut?: true,
 ): null {
-  const { card } = draft.drawn!;
+  const { card, source } = draft.drawn!;
   draft.drawn = null;
   discardCard(draft, card);
   log(draft, events, nowMs, {
     type: 'DISCARDED', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
     ...(timedOut && { timedOut }),
   });
-  endTurn(draft, events, nowMs);
+  const kind = useAbility && source === 'DECK' ? abilityFor(card) : null;
+  if (kind) {
+    draft.ability = { kind, kingTarget: null };
+    enterPhase(draft, 'ABILITY', nowMs);
+  } else {
+    endTurn(draft, events, nowMs);
+  }
   return null;
 }
 
@@ -262,10 +276,13 @@ function applyTimeout(draft: RoomState, nowMs: number, events: EngineEvent[]): n
       break;
     case 'DRAW':
       drawDeck(draft, nowMs, events, true);
-      discardDrawn(draft, nowMs, events, true);
+      discardDrawn(draft, false, nowMs, events, true);
       break;
     case 'DECIDE':
-      discardDrawn(draft, nowMs, events, true);
+      discardDrawn(draft, false, nowMs, events, true);
+      break;
+    case 'ABILITY':
+      declineAbility(draft, nowMs, events, true);
       break;
   }
   return null;
