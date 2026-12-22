@@ -86,7 +86,7 @@ describe('fog of war', () => {
     expect(checks).toBeGreaterThan(10_000);
   });
 
-  it.each([['9C', 'PEEK_OPP'], ['KC', 'BLACK_KING_PEEK']])(
+  it.each([['7C', 'PEEK_OPP'], ['KC', 'BLACK_KING_PEEK']])(
     'keeps a card hidden from its owner while someone else looks at it: %s', (power) => {
       const s = after(power);
       // The owner looked at it earlier, so has it memorised. That must not turn it face up again.
@@ -126,7 +126,7 @@ describe('fog of war', () => {
   });
 
   it('hides an expired peek', () => {
-    const s = run(after('9C'), 's0', use('s1', 2)).nextState;
+    const s = run(after('7C'), 's0', use('s1', 2)).nextState;
     expect(cardIn(projectForSeat(s, 's0', NOW + 4999), 's1', 2)).toMatchObject({ faceUp: true, card: face('3D') });
     const hidden = cardIn(projectForSeat(s, 's0', NOW + 5000), 's1', 2);
     expect(hidden).toEqual({
@@ -137,7 +137,7 @@ describe('fog of war', () => {
 
   it('knownByViewer follows a swapped card', () => {
     const s = script(
-      rig({ hands: HANDS, deck: ['JC', '9C'] }),
+      rig({ hands: HANDS, deck: ['JC', '7C'] }),
       ['s0', draw], ['s0', play], ['s0', use('s1', 2)],
       ['s1', draw], ['s1', play], ['s1', use('s2', 0, 2)],
     );
@@ -170,7 +170,7 @@ describe('events', () => {
   const visible = (r: Accepted, seatId: string) => eventsForSeat(r.events, seatId);
 
   it('private events reach only their viewer', () => {
-    const r = run(after('9C'), 's0', use('s1', 2));
+    const r = run(after('7C'), 's0', use('s1', 2));
     expect(visible(r, 's0')).toHaveLength(2);
     for (const other of ['s1', 's2']) {
       expect(visible(r, other)).toHaveLength(1);

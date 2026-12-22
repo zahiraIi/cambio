@@ -195,9 +195,9 @@ describe("snapping an opponent's card", () => {
   });
 
   it('ends a peek on a card that is given away', () => {
-    // s0 peeks its own 2H, then snaps s1's 7D and hands that 2H over.
+    // s0 peeks its own 2H, then snaps s1's 9D and hands that 2H over.
     const s = script(
-      rig({ hands: [['2H', '3H'], ['7D', '3D']], deck: ['7C'] }), ['s0', draw], ['s0', play],
+      rig({ hands: [['2H', '3H'], ['9D', '3D']], deck: ['9C'] }), ['s0', draw], ['s0', play],
       ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's0', targetSlotIndex: 0 }],
     );
     expect(s.peeks).toHaveLength(1);
@@ -241,7 +241,7 @@ describe("snapping an opponent's card", () => {
       rig({ hands: [['2H', '3H'], ['9D', '3D'], ['2S', '3S']], deck: ['9C'] }), ['s0', draw], ['s0', play],
     );
     const after = script(s, ['s2', snap(s, 's1', 0)], ['s2', give(0)]);
-    expect(after).toMatchObject({ phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_OPP' } });
+    expect(after).toMatchObject({ phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_SELF' } });
   });
 });
 

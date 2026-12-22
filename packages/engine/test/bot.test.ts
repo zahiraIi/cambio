@@ -43,7 +43,7 @@ function playMatch(seed: number, difficulties: Difficulty[]): RoomState {
 describe('bot memory', () => {
   it('remembers what it is shown and drops cards that leave play', () => {
     const s = script(
-      rig({ hands: [['AH', '2H'], ['AD', '2D']], deck: ['6C', '9C'] }), ['s0', draw], ['s0', play],
+      rig({ hands: [['AH', '2H'], ['AD', '2D']], deck: ['6C', '7C'] }), ['s0', draw], ['s0', play],
       ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 1 }],
     );
     const memory = observe({ gone: face('KS') }, projectForSeat(s, 's0', NOW), 'tactical', never);
@@ -86,8 +86,13 @@ describe('bot turns', () => {
     expect(turn(high, 's0', knows(high, ['s0', 1]))).toEqual({ type: 'DISCARD_DRAWN', useAbility: true });
   });
 
+  it.each([['7C', 's1'], ['8C', 's1'], ['9C', 's0'], ['10C', 's0']])('uses %s to look at a card of %s', (card, seat) => {
+    const s = script(rig({ hands, deck: [card] }), ['s0', draw], ['s0', play]);
+    expect(turn(s, 's0', {})).toMatchObject({ type: 'USE_ABILITY_TARGET', targetSeatId: seat });
+  });
+
   it('peeks cards it does not know, else declines', () => {
-    const s = script(rig({ hands, deck: ['7C'] }), ['s0', draw], ['s0', play]);
+    const s = script(rig({ hands, deck: ['9C'] }), ['s0', draw], ['s0', play]);
     expect(turn(s, 's0', knows(s, ['s0', 0], ['s0', 1], ['s0', 3])))
       .toEqual({ type: 'USE_ABILITY_TARGET', targetSeatId: 's0', targetSlotIndex: 2 });
     expect(turn(s, 's0', knows(s, ['s0', 0], ['s0', 1], ['s0', 2], ['s0', 3]))).toEqual({ type: 'DECLINE_ABILITY' });

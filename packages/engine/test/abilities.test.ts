@@ -20,7 +20,7 @@ const after = (card: string, hands = HANDS): RoomState =>
 
 describe('abilities', () => {
   it.each([
-    ['7H', 'PEEK_SELF'], ['8S', 'PEEK_SELF'], ['9D', 'PEEK_OPP'], ['10C', 'PEEK_OPP'],
+    ['7H', 'PEEK_OPP'], ['8S', 'PEEK_OPP'], ['9D', 'PEEK_SELF'], ['10C', 'PEEK_SELF'],
     ['JH', 'BLIND_SWAP'], ['QC', 'BLIND_SWAP'], ['KS', 'BLACK_KING_PEEK'], ['KC', 'BLACK_KING_PEEK'],
     ['KH', null], ['KD', null], ['AS', null], ['6C', null], ['JOKER', null],
   ])('maps ranks: %s', (card, kind) => {
@@ -29,12 +29,12 @@ describe('abilities', () => {
 
   it('waits for a target', () => {
     expect(after('7C')).toMatchObject({
-      phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_SELF', kingTarget: null },
+      phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_OPP', kingTarget: null },
       deadlineMs: NOW + 15_000,
     });
   });
 
-  it.each([['7C', 's0', '3H'], ['9C', 's1', '3D']])('peeks with %s', (card, target, seen) => {
+  it.each([['7C', 's1', '3D'], ['9C', 's0', '3H']])('peeks with %s', (card, target, seen) => {
     const r = run(after(card), 's0', use(target, 2));
     expect(peeks(r)).toEqual([
       { audience: 's0', seatId: target, slotIndex: 2, card: face(seen), durationMs: 5000 },
@@ -96,7 +96,7 @@ describe('abilities', () => {
 
   it('rejects impossible targets', () => {
     const gap = [['AH', '-', '3H', '4H'], ['AD', '-', '3D', '4D']];
-    for (const [card, target] of [['7C', 's0'], ['9C', 's1'], ['KC', 's1']] as const) {
+    for (const [card, target] of [['7C', 's1'], ['9C', 's0'], ['KC', 's1']] as const) {
       const s = after(card, gap);
       rejects(s, 's0', use(target, 1), 'INVALID_TARGET');
       rejects(s, 's0', use(target, 7), 'INVALID_TARGET');
@@ -106,7 +106,7 @@ describe('abilities', () => {
     }
     rejects(after('JC', gap), 's0', use('s1', 0, 1), 'INVALID_TARGET');
     rejects(after('JC', gap), 's0', use('s0', 0, 2), 'INVALID_TARGET');
-    expect(validTargets(after('9C', gap)).map((t) => t.slotIndex)).toEqual([0, 2, 3]);
+    expect(validTargets(after('7C', gap)).map((t) => t.slotIndex)).toEqual([0, 2, 3]);
   });
 
   it('times out', () => {
@@ -125,14 +125,14 @@ describe('abilities', () => {
   });
 
   it('ends a peek when its card moves', () => {
-    let s = run(after('9C'), 's0', use('s1', 2)).nextState;
+    let s = run(after('7C'), 's0', use('s1', 2)).nextState;
     expect(s.peeks).toHaveLength(1);
     s = script(s, ['s1', draw], ['s1', { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 2 }]);
     expect(s.peeks).toEqual([]);
   });
 
   it('drops expired peeks', () => {
-    const s = run(after('9C'), 's0', use('s1', 2)).nextState;
+    const s = run(after('7C'), 's0', use('s1', 2)).nextState;
     expect(run(s, 's1', draw, NOW + 5000).nextState.peeks).toEqual([]);
   });
 

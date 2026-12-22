@@ -8,10 +8,10 @@ export function abilityFor(card: CardFace): AbilityKind | null {
   switch (card.rank) {
     case '7':
     case '8':
-      return 'PEEK_SELF';
+      return 'PEEK_OPP';
     case '9':
     case '10':
-      return 'PEEK_OPP';
+      return 'PEEK_SELF';
     case 'J':
     case 'Q':
       return 'BLIND_SWAP';

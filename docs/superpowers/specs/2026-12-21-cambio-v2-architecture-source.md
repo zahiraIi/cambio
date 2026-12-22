@@ -94,8 +94,8 @@ cambio/
 * **Deck:** Standard 52-card deck (+ optional 2 Jokers = 54). Card values: Red Kings (`K♥`, `K♦`) = `-1`, Jokers = `0`, Ace = `1`, `2–10` = face value, `J/Q` = `10`, Black Kings (`K♠`, `K♣`) = `10` (or configurable house rule).
 * **Initial Deal:** 4 face-down cards per seat in a `2×2` slot grid (`slotIndex: 0..3`, expanding to `4..7` if penalty cards are dealt). Players get an initial timed peek at their bottom two cards (`slots 2 & 3`).
 * **Card Abilities (when drawn from deck and immediately discarded):**
-  * `7` or `8`: Peek one of **your own** face-down cards.
-  * `9` or `10`: Peek one of an **opponent's** face-down cards.
+  * `7` or `8`: Peek one of an **opponent's** face-down cards.
+  * `9` or `10`: Peek one of **your own** face-down cards.
   * `J` or `Q`: **Blind swap** one of your cards with one of an opponent's cards.
   * `K♠` or `K♣` (Black King): **Peek** one opponent card, then optionally **swap** it with one of your own.
 * **Out-of-Turn Stick / Snap:** When any card is discarded, any player may attempt to snap a matching rank from their own hand (or an opponent's hand, then give them one of yours).

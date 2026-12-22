@@ -226,7 +226,7 @@ export function Table({ room, player, start, onLeave, onAgain }: Props) {
             <summary>How to play</summary>
             <p>The lowest total wins. Joker 0, ace 1, jack and queen 10, black king 10, red king −1.</p>
             <p>Take a card, then swap it into your hand or discard it. When you think you’re lowest, call Cambio instead: everyone else gets one more turn.</p>
-            <p>Discarding straight from the deck can use a power. 7 and 8 look at your own card, 9 and 10 at someone else’s. Jack and queen swap two cards unseen. A black king looks, then may swap.</p>
+            <p>Discarding straight from the deck can use a power. 7 and 8 look at someone else’s card, 9 and 10 at your own. Jack and queen swap two cards unseen. A black king looks, then may swap.</p>
             <p>After any discard, click a card of the same rank to snap it away. Get it wrong and you take a penalty card. Snap someone else’s and you give them one of yours.</p>
             <p>A small dot marks a card you’ve seen.</p>
           </details>

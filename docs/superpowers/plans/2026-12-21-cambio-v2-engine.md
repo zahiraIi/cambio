@@ -227,7 +227,7 @@ Checks run in this order: seated, paused by give, `expectedSeq`, phase, turn, ta
 **Interfaces, produces (`abilities.ts`):** `abilityFor(card: CardFace): AbilityKind | null`; `validTargets(state: RoomState): SlotRef[]`; and draft handlers `useAbilityTarget`, `declineAbility` called from `applyCommand`.
 
 - [ ] **Step 1: Write failing `abilities.test.ts`:**
-  - `maps ranks`: 7, 8 `PEEK_SELF`; 9, 10 `PEEK_OPP`; J, Q `BLIND_SWAP`; KS, KC `BLACK_KING_PEEK`; KH, A, JOKER null.
+  - `maps ranks`: 7, 8 `PEEK_OPP`; 9, 10 `PEEK_SELF`; J, Q `BLIND_SWAP`; KS, KC `BLACK_KING_PEEK`; KH, A, JOKER null.
   - `peeks own` and `peeks opponent`: one private event for the actor with the right card and `durationMs: 5000`; the public `PEEKED` entry has no `card`; `knownBy` gains the actor; turn advances and the peek stays active.
   - `blind swaps`: cards trade slots, ids and `knownBy` move with them, no card appears in any event. Missing `ownSlotIndex` is `INVALID_TARGET`.
   - `black king peeks then swaps`: the first target gives kind `BLACK_KING_SWAP`, `kingTarget` set, fresh 15000 deadline; the second swaps. A different second target is `INVALID_TARGET`.

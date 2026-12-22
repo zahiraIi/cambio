@@ -11,8 +11,8 @@ export const cardName = (card: CardFace): string => (card.rank === 'JOKER' ? 'Jo
 /** What discarding this card from the deck lets you do. */
 export function powerOf(card: CardFace): string | null {
   switch (card.rank) {
-    case '7': case '8': return 'peek at your own';
-    case '9': case '10': return 'peek at theirs';
+    case '7': case '8': return 'peek at theirs';
+    case '9': case '10': return 'peek at your own';
     case 'J': case 'Q': return 'blind swap';
     case 'K': return isRed(card) ? null : 'peek and swap';
     default: return null;

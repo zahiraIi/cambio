@@ -39,7 +39,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 - Four face-down cards each, slots 0-3. Slots 2 and 3 are shown to their owner automatically for 10 seconds, then seat 0 begins **(call: automatic, so no peek command is needed)**.
 - A turn: call Cambio, or draw from the deck or discard pile. Then swap the drawn card into an occupied slot, or discard it.
 - Discarding a card drawn from the deck may trigger its ability; the player can opt out. Swapped-out cards and cards taken from the discard pile never trigger one.
-- 7/8: peek own. 9/10: peek opponent. J/Q: blind swap. Black King: peek one opponent card, then optionally swap it with one of your own.
+- 7/8: peek opponent. 9/10: peek own. J/Q: blind swap. Black King: peek one opponent card, then optionally swap it with one of your own.
 - If a snap removes the card a Black King just peeked, the ability ends **(call)**.
 
 ### Snapping

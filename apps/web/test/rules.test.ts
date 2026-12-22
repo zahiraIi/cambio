@@ -94,7 +94,8 @@ group('clicks', () => {
 
 group('buttons', () => {
   it('offer a power only for a card from the deck', () => {
-    expect(buttonsFor(see(drawing('7', 'H'))).map((b) => b.text)).toEqual(['Discard and peek at your own', 'Just discard']);
+    expect(buttonsFor(see(drawing('7', 'H'))).map((b) => b.text)).toEqual(['Discard and peek at theirs', 'Just discard']);
+    expect(buttonsFor(see(drawing('10', 'H'))).map((b) => b.text)).toEqual(['Discard and peek at your own', 'Just discard']);
     expect(buttonsFor(see(drawing('K', 'H'))).map((b) => b.text)).toEqual(['Discard']);
     const s = structuredClone(playing());
     Object.assign(s.discard.at(-1)!, { rank: '7', suit: 'H' });
