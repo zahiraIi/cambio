@@ -75,8 +75,11 @@ button { cursor: pointer; touch-action: manipulation; }
 .tilt { transition: transform .14s ease-out; }
 .shadow { position: absolute; inset: 2px; border-radius: 12px; background: #000; filter: blur(5px); pointer-events: none; }
 .side, .sheet { position: absolute; inset: 0; border-radius: 11px; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 2px 0 #b9b1a1; }
-.back { background: #fdfaf3; }
-.back::before { content: ''; position: absolute; inset: 5px; border-radius: 7px; background: radial-gradient(circle at 50% 50%, #f2b441 0 9px, #0000 9.5px), radial-gradient(circle at 50% 50%, #0000 14px, #ffffff70 14.5px 16px, #0000 16.5px), repeating-linear-gradient(45deg, #ffffff17 0 4px, #0000 4px 9px), repeating-linear-gradient(-45deg, #ffffff17 0 4px, #0000 4px 9px), #3b3f8f; }
+.back { background: #fdfaf3 url('../game/card-back.svg') center / 100% 100%; }
+.sheet { background: #fdfaf3; box-shadow: none; }
+.sheet:nth-child(even) { background: #cfc7b8; }
+.sheet.back { background: #fdfaf3 url('../game/card-back.svg') center / 100% 100%; }
+.sheet[hidden] { display: none; }
 .front { transform: rotateY(180deg); background: #fdfaf3; color: #26221d; overflow: hidden; }
 .front.red { color: #d8452f; }
 .front .rank { position: absolute; left: 8px; top: 3px; font-size: 38px; line-height: 1.05; font-weight: 800; letter-spacing: -.05em; }
@@ -91,7 +94,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .card.inert, .card.inert * { pointer-events: none; }
 .live { cursor: pointer; }
 .card.live:hover .tilt, .card.live:focus-visible .tilt { transform: translateZ(16px) translateY(-6px); }
-.card.prompted .side, .deck.prompted .sheet:last-child { box-shadow: 0 2px 0 #b9b1a1, 0 0 0 4px var(--gold), 0 0 22px 3px #f2b44188; }
+.card.prompted .side, .deck.prompted .sheet.back { box-shadow: 0 2px 0 #b9b1a1, 0 0 0 4px var(--gold), 0 0 22px 3px #f2b44188; }
 .card.chosen .tilt { transform: translateZ(34px) translateY(-14px); }
 .card.chosen .side { box-shadow: 0 0 0 5px #fff; }
 .card.marked .side { box-shadow: 0 2px 0 #b9b1a1, 0 0 0 5px #fff, 0 0 26px 6px #ffffff80; }
@@ -101,7 +104,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .impact { position: absolute; left: -75px; top: -75px; width: 150px; height: 150px; border-radius: 50%; border: 8px solid #fff; pointer-events: none; }
 
 .back .dot { display: none; }
-.card.seen .back .dot { display: block; position: absolute; top: 11px; right: 11px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #26295f; }
+.card.seen .back .dot { display: block; position: absolute; top: 11px; right: 11px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #4d0a11; }
 
 /* Players */
 .plate { position: absolute; translate: -50% -100%; display: flex; align-items: center; gap: 8px; white-space: nowrap; pointer-events: none; transition: opacity .3s; opacity: .8; }

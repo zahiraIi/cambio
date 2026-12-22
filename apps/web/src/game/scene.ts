@@ -44,6 +44,10 @@ function easeInOut(t: number): number {
 const slam = (t: number) => t ** 2.4;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/** One drawn edge stands for two cards, which is enough to look like paper. */
+const CARDS_PER_SHEET = 2;
+const MAX_DECK_SHEETS = 27;
+
 /**
  * The cards. Each is one element for as long as it is in play, found by `cardId`, so it always
  * travels from wherever it is now. New state applies at once: motion only shows how it came about.
@@ -54,6 +58,9 @@ export class Scene {
   private readonly plane: HTMLElement;
   private readonly trails: SVGSVGElement;
   private readonly deck: HTMLElement;
+  private readonly sheets: HTMLElement[] = [];
+  private readonly deckBack = make('div', 'sheet back');
+  private deckHeight = 0;
   private readonly cards = new Map<string, CardNode>();
   private readonly targets = new Map<HTMLElement, Target>();
   private readonly bases = new Map<string, HTMLElement>();
@@ -68,11 +75,14 @@ export class Scene {
     this.trails = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.trails.setAttribute('class', 'trails');
     this.deck = make('div', 'deck');
-    for (let i = 0; i < 6; i++) {
-      const sheet = make('div', 'sheet back');
-      sheet.style.translate = `0 0 ${i * 4}px`;
-      this.deck.append(sheet);
+    this.deck.append(make('div', 'shadow'));
+    for (let i = 0; i < MAX_DECK_SHEETS; i++) {
+      const sheet = make('div', 'sheet');
+      // Cards never sit perfectly square, so nudge each one a little.
+      sheet.style.translate = `${Math.sin(i * 2.4) * 0.5}px ${Math.cos(i * 3.7) * 0.4}px ${i}px`;
+      this.sheets.push(sheet);
     }
+    this.deck.append(...this.sheets, this.deckBack);
     plane.replaceChildren(this.trails, this.deck);
     plane.addEventListener('pointerdown', this.handlePointer);
     plane.addEventListener('keydown', this.handleKey);
@@ -104,7 +114,7 @@ export class Scene {
     const goals = this.goals(view, isShown);
     this.drawBases(view);
     this.deck.style.visibility = view.phase === 'LOBBY' ? 'hidden' : 'visible';
-    this.deck.style.scale = `1 1 ${Math.max(0.1, view.deckCount / 40)}`;
+    this.stackDeck(view.deckCount);
 
     const effects = this.effects(view, events);
     this.targets.clear();
@@ -546,7 +556,15 @@ export class Scene {
   }
 
   private deckTop(): Place {
-    return { ...this.layout.deck, z: 26, turn: 0, scale: 1, tilt: 0 };
+    return { ...this.layout.deck, z: this.deckHeight + 2, turn: 0, scale: 1, tilt: 0 };
+  }
+
+  /** The deck gets visibly shorter as cards are drawn. */
+  private stackDeck(count: number): void {
+    this.deckHeight = Math.min(MAX_DECK_SHEETS, Math.ceil(count / CARDS_PER_SHEET));
+    this.sheets.forEach((sheet, i) => { sheet.hidden = i >= this.deckHeight; });
+    this.deckBack.hidden = count === 0;
+    this.deckBack.style.translate = `0 0 ${this.deckHeight}px`;
   }
 
   private placeDeck(): void {
