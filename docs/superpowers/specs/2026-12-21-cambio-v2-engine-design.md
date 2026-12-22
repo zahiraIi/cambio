@@ -45,6 +45,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 ### Snapping
 
 - Each turn discard opens a window identified by `discardSeq`; the initial face-up card does not. One successful snap per window. A snapped card does not open a new window.
+- The window closes when Cambio is called, or when the next player takes that card from the discard pile **(call)**.
 - Any seat may snap its own or any opponent's card, without having peeked at it. A player holding a drawn card must resolve it first.
 - Right rank: the card goes to the discard pile. For an opponent's card, the snapper then gives one of their own cards into the emptied slot. All other play pauses until they do **(call)**.
 - Wrong rank: the snapper takes one face-down penalty card that nobody sees, in the lowest empty slot, up to slot 7. The attempted card stays hidden.

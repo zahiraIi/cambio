@@ -27,7 +27,11 @@ function allowedIds(s: RoomState, viewer: string, nowMs: number): Set<string> {
   const ids = new Set<string>();
   const top = s.discard.at(-1);
   if (top) ids.add(top.id);
-  for (const p of s.peeks) if (p.viewerSeatId === viewer && nowMs < p.expiresAtMs) ids.add(p.cardId);
+  for (const p of s.peeks) {
+    // A peek covers a card only while it stays in the slot that was peeked.
+    const inPlace = seatOf(s, p.seatId).slots[p.slotIndex]?.id === p.cardId;
+    if (inPlace && p.viewerSeatId === viewer && nowMs < p.expiresAtMs) ids.add(p.cardId);
+  }
   if (s.drawn && (s.drawn.source === 'DISCARD' || s.turnSeatId === viewer)) ids.add(s.drawn.card.id);
   return ids;
 }
@@ -154,6 +158,12 @@ describe('events', () => {
       expect(visible(r, other)).toHaveLength(1);
       expect(JSON.stringify(visible(r, other))).not.toContain('rank');
     }
+  });
+
+  it('keeps peeks private from a seat named like a broadcast', () => {
+    const events = [{ audience: 'all', peek: { seatId: 'all', slotIndex: 2, card: face('5C'), durationMs: 1 } }];
+    expect(eventsForSeat(events, 's1')).toEqual([]);
+    expect(eventsForSeat(events, 'all')).toEqual(events);
   });
 
   it('public entries name only visible cards', () => {

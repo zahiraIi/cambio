@@ -16,7 +16,7 @@ pnpm test
 pnpm typecheck
 ```
 
-Every run plays 12,006 random matches (2, 4 and 6 players, about 1.27 million commands). After each command it
+Every run plays 12,006 random matches (2, 4 and 6 players, about 1.26 million commands). After each command it
 checks that no card is lost or duplicated and that the match can continue. Totals are written to
 `bench/results/engine-fuzz.json`. To replay one failing match:
 

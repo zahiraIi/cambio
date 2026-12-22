@@ -82,7 +82,7 @@ export function projectForSeat(state: RoomState, viewerSeatId: string, nowMs: nu
 
 /** Events a seat may receive: everything public, plus its own peeks. */
 export function eventsForSeat(events: EngineEvent[], seatId: string): EngineEvent[] {
-  return events.filter((event) => event.audience === 'all' || event.audience === seatId);
+  return events.filter((event) => 'entry' in event || event.audience === seatId);
 }
 
 const faceOf = (card: Card): CardFace => ({ rank: card.rank, suit: card.suit });

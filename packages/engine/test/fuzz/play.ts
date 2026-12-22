@@ -41,6 +41,10 @@ function checkInvariants(s: RoomState): void {
   if (!isFullDeck(cards, s.config.jokers)) fail('cards not conserved');
   if (new Set(cards.map((c) => c.id)).size !== cards.length) fail('duplicate card id');
   if (s.seats.some((seat) => seat.slots.length > 8)) fail('more than 8 slots');
+  for (const p of s.peeks) {
+    const held = s.seats.find((x) => x.seatId === p.seatId)?.slots[p.slotIndex];
+    if (held?.id !== p.cardId) fail('peek outlived its card');
+  }
   if (s.phase === 'SHOWDOWN') {
     if (!s.result || s.result.winners.length === 0) fail('no winner');
     return;

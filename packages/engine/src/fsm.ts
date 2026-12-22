@@ -222,6 +222,8 @@ function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): Re
   const card = draft.discard.pop();
   if (!card) return 'INVALID_TARGET';
   draft.drawn = { card, source: 'DISCARD', seatId: draft.turnSeatId! };
+  // The card to match has left the pile.
+  draft.snapWindow = null;
   log(draft, events, nowMs, {
     type: 'DREW_DISCARD', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
   });

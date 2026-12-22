@@ -77,6 +77,12 @@ describe('penalties', () => {
     expectFullDeck(r.nextState);
   });
 
+  it('never extends the turn with a penalty', () => {
+    const s = opened(FIVES, ['9C']);
+    const next = run(s, 's2', snap(s, 's2', 1), NOW + 900).nextState;
+    expect(next).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', deadlineMs: s.deadlineMs });
+  });
+
   it('puts a penalty in the lowest gap', () => {
     const s = opened([['5H', '-', '3H', '4H'], FIVES[1]!], ['9C']);
     expect(hand(run(s, 's0', snap(s, 's0', 2)).nextState, 's0')).toEqual(['5H', '9C', '3H', '4H']);
@@ -121,6 +127,17 @@ describe('rejected snaps', () => {
     const s = run(opened(), 's1', draw).nextState;
     rejects(s, 's1', snap(s, 's1', 0), 'FINISH_DRAW_FIRST');
     expect(run(s, 's2', snap(s, 's2', 0)).nextState.phase).toBe('DECIDE');
+  });
+
+  it('closes the window when its card is taken from the pile', () => {
+    const s = opened();
+    const inFlight = snap(s, 's2', 0);
+    const taken = run(s, 's1', { type: 'DRAW_DISCARD' }).nextState;
+    expect(taken.snapWindow).toBeNull();
+    rejects(taken, 's2', inFlight, 'SNAP_REJECTED');
+    const next = run(taken, 's1', toss).nextState;
+    expect(next.snapWindow).toMatchObject({ rank: '5', claimed: false, discardSeq: next.seq });
+    expect(run(next, 's2', snap(next, 's2', 0)).nextState.snapWindow!.claimed).toBe(true);
   });
 
   it('rejects after Cambio', () => {
@@ -175,6 +192,16 @@ describe("snapping an opponent's card", () => {
     expect(resumed).toMatchObject({
       phase: 'DRAW', turnSeatId: 's1', give: null, deadlineMs: at + 4000 + 12_000,
     });
+  });
+
+  it('ends a peek on a card that is given away', () => {
+    // s0 peeks its own 2H, then snaps s1's 7D and hands that 2H over.
+    const s = script(
+      rig({ hands: [['2H', '3H'], ['7D', '3D']], deck: ['7C'] }), ['s0', draw], ['s0', play],
+      ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's0', targetSlotIndex: 0 }],
+    );
+    expect(s.peeks).toHaveLength(1);
+    expect(script(s, ['s0', snap(s, 's1', 0)], ['s0', give(0)]).peeks).toEqual([]);
   });
 
   it('gives automatically on timeout', () => {
