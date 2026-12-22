@@ -2,6 +2,7 @@ import { abilityFor, declineAbility, useAbilityTarget } from './abilities.ts';
 import { discardCard, drawFromDeck, findSeat, log, markKnown } from './cards.ts';
 import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
 import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
+import { giveCard, snapAttempt } from './snap.ts';
 import { endTurn, enterPhase, passTurn } from './turns.ts';
 import type { Cosmetics, GameConfig, Phase, RoomState, Seat } from './types.ts';
 import { HAND_SIZE, INIT_PEEK_MS, INIT_PEEK_SLOTS, MAX_SEATS, MIN_SEATS } from './types.ts';
@@ -78,6 +79,8 @@ const TURN_PHASE: Partial<Record<EngineCommand['type'], Phase>> = {
   DECLINE_ABILITY: 'ABILITY',
 };
 
+const SNAP_PHASES: readonly Phase[] = ['DRAW', 'DECIDE', 'ABILITY'];
+
 function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): RejectReason | null {
   if (cmd.type === 'TIMEOUT') {
     if (state.deadlineMs === null) return 'WRONG_PHASE';
@@ -85,8 +88,14 @@ function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): Re
   }
   if (cmd.type === 'JOIN_SEAT') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
   if (!findSeat(state, ctx.seatId)) return 'NOT_SEATED';
+  if (state.phase === 'GIVE' && !(cmd.type === 'GIVE_CARD' && state.give!.from === ctx.seatId)) {
+    return 'PLAY_PAUSED';
+  }
+  // Snaps race on `discardSeq`, so an unrelated move in between must not make them stale.
+  if (cmd.type === 'SNAP_ATTEMPT') return SNAP_PHASES.includes(state.phase) ? null : 'WRONG_PHASE';
   if (cmd.expectedSeq !== state.seq) return 'STALE_SEQ';
   if (cmd.type === 'START_GAME') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
+  if (cmd.type === 'GIVE_CARD') return state.phase === 'GIVE' ? null : 'WRONG_PHASE';
   if (state.phase !== TURN_PHASE[cmd.type]) return 'WRONG_PHASE';
   return ctx.seatId === state.turnSeatId ? null : 'NOT_YOUR_TURN';
 }
@@ -111,12 +120,14 @@ function dispatch(
       return useAbilityTarget(draft, cmd, ctx.nowMs, events);
     case 'DECLINE_ABILITY':
       return declineAbility(draft, ctx.nowMs, events);
+    case 'SNAP_ATTEMPT':
+      return snapAttempt(draft, cmd, ctx.seatId!, ctx.nowMs, events);
+    case 'GIVE_CARD':
+      return giveCard(draft, cmd.ownSlotIndex, ctx.nowMs, events);
     case 'CALL_CAMBIO':
       return callCambio(draft, ctx.nowMs, events);
     case 'TIMEOUT':
       return applyTimeout(draft, ctx.nowMs, events);
-    default:
-      return 'WRONG_PHASE';
   }
 }
 
@@ -283,6 +294,9 @@ function applyTimeout(draft: RoomState, nowMs: number, events: EngineEvent[]): n
       break;
     case 'ABILITY':
       declineAbility(draft, nowMs, events, true);
+      break;
+    case 'GIVE':
+      giveCard(draft, null, nowMs, events);
       break;
   }
   return null;

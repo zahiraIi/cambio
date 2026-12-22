@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import type { RoomState } from '../src/types.ts';
+import {
+  entries, expectFullDeck, face, hand, label, NOW, rejects, rig, run, script, seatOf, slot, top,
+} from './helpers.ts';
+
+const draw = { type: 'DRAW_DECK' };
+const toss = { type: 'DISCARD_DRAWN', useAbility: false };
+const play = { type: 'DISCARD_DRAWN' };
+const give = (ownSlotIndex: number) => ({ type: 'GIVE_CARD', ownSlotIndex });
+/** A snap aimed at whatever card is in the slot now. */
+const snap = (s: RoomState, targetSeatId: string, targetSlotIndex: number, extra: object = {}) => ({
+  type: 'SNAP_ATTEMPT', targetSeatId, targetSlotIndex,
+  targetCardId: slot(s, targetSeatId, targetSlotIndex)?.id ?? 'none',
+  discardSeq: s.snapWindow?.discardSeq ?? 0,
+  ...extra,
+});
+
+/** s0 discards the 5 of clubs; it is then s1's draw. */
+const FIVES = [['5H', '2H', '3H', '4H'], ['5D', '2D', '3D', '4D'], ['5S', '2S', '3S', '4S']];
+const opened = (hands = FIVES, deck: string[] = []) =>
+  script(rig({ hands, deck: [...deck, '5C'] }), ['s0', draw], ['s0', toss]);
+
+describe('snapping your own card', () => {
+  it('snaps own card', () => {
+    const s = opened();
+    const r = run(s, 's0', snap(s, 's0', 0), NOW + 700);
+    expect(hand(r.nextState, 's0')).toEqual(['-', '2H', '3H', '4H']);
+    expect(top(r.nextState)).toBe('5H');
+    expect(r.nextState).toMatchObject({
+      phase: 'DRAW', turnSeatId: 's1', deadlineMs: s.deadlineMs,
+      snapWindow: { discardSeq: s.snapWindow!.discardSeq, claimed: true },
+    });
+    expect(entries(r)).toMatchObject([{ type: 'SNAPPED', seatId: 's0', card: face('5H') }]);
+    expectFullDeck(r.nextState);
+  });
+
+  it.each([['s1', 's2'], ['s2', 's1']])('resolves a race: %s before %s', (first, second) => {
+    const s = opened();
+    const slower = snap(s, second, 0, { expectedSeq: s.seq });
+    const won = run(s, first, snap(s, first, 0)).nextState;
+    expect(hand(won, first)[0]).toBe('-');
+    rejects(won, second, slower, 'SNAP_REJECTED');
+  });
+
+  it('accepts a snap sent before an unrelated move landed', () => {
+    const s = opened();
+    const late = snap(s, 's2', 0, { expectedSeq: s.seq });
+    expect(run(run(s, 's1', draw).nextState, 's2', late).nextState.phase).toBe('DECIDE');
+  });
+
+  it('a losing wrong-rank snap costs nothing', () => {
+    const s = opened();
+    const won = run(s, 's1', snap(s, 's1', 0)).nextState;
+    rejects(won, 's2', snap(s, 's2', 1), 'SNAP_REJECTED');
+  });
+
+  it('a snap for an earlier discard costs nothing', () => {
+    const s = opened(FIVES, ['6C']);
+    const next = script(s, ['s1', draw], ['s1', toss]);
+    rejects(next, 's2', snap(s, 's2', 0), 'SNAP_REJECTED');
+  });
+});
+
+describe('penalties', () => {
+  it('penalizes a wrong rank', () => {
+    const s = opened(FIVES, ['9C']);
+    const r = run(s, 's2', snap(s, 's2', 1));
+    expect(hand(r.nextState, 's2')).toEqual(['5S', '2S', '3S', '4S', '9C']);
+    expect(slot(r.nextState, 's2', 4)!.knownBy).toEqual([]);
+    expect(r.nextState.snapWindow!.claimed).toBe(false);
+    expect(JSON.stringify(r.events)).not.toContain('rank');
+    expect(entries(r)).toMatchObject([
+      { type: 'SNAP_FAILED', seatId: 's2', target: { seatId: 's2', slotIndex: 1 }, ownSlotIndex: 4 },
+    ]);
+    expect(run(r.nextState, 's1', snap(s, 's1', 0)).nextState.snapWindow!.claimed).toBe(true);
+    expectFullDeck(r.nextState);
+  });
+
+  it('puts a penalty in the lowest gap', () => {
+    const s = opened([['5H', '-', '3H', '4H'], FIVES[1]!], ['9C']);
+    expect(hand(run(s, 's0', snap(s, 's0', 2)).nextState, 's0')).toEqual(['5H', '9C', '3H', '4H']);
+  });
+
+  it('penalizes a wrong opponent card without touching it', () => {
+    const s = opened(FIVES, ['9C']);
+    const next = run(s, 's0', snap(s, 's1', 1)).nextState;
+    expect(hand(next, 's1')).toEqual(FIVES[1]);
+    expect(hand(next, 's0')).toHaveLength(5);
+  });
+});
+
+describe('rejected snaps', () => {
+  it('rejects a snap when the target card moved', () => {
+    // s0's Jack opens a window, then its blind swap moves the card s1 is snapping.
+    const s = script(
+      rig({ hands: [['2H', '3H'], ['JD', '3D']], deck: ['JC'] }), ['s0', draw], ['s0', play],
+    );
+    const inFlight = snap(s, 's1', 0);
+    const moved = run(s, 's0', {
+      type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0, ownSlotIndex: 0,
+    }).nextState;
+    rejects(moved, 's1', inFlight, 'SNAP_REJECTED');
+  });
+
+  it('rejects snaps on empty slots', () => {
+    const s = opened([['5H', '-'], ['5D', '-']]);
+    rejects(s, 's0', snap(s, 's0', 1), 'INVALID_TARGET');
+    rejects(s, 's0', snap(s, 's1', 7), 'INVALID_TARGET');
+    rejects(s, 's0', { ...snap(s, 's1', 0), targetSeatId: 'ghost' }, 'INVALID_TARGET');
+    rejects(s, 'ghost', snap(s, 's0', 0), 'NOT_SEATED');
+  });
+
+  it('rejects at eight cards', () => {
+    const full = ['5H', 'AH', '2H', '3H', '4H', '6H', '7H', '8H'];
+    const s = opened([full, FIVES[1]!]);
+    rejects(s, 's0', snap(s, 's0', 0), 'HAND_FULL');
+  });
+
+  it('rejects while holding a drawn card', () => {
+    const s = run(opened(), 's1', draw).nextState;
+    rejects(s, 's1', snap(s, 's1', 0), 'FINISH_DRAW_FIRST');
+    expect(run(s, 's2', snap(s, 's2', 0)).nextState.phase).toBe('DECIDE');
+  });
+
+  it('rejects after Cambio', () => {
+    const s = opened();
+    const inFlight = snap(s, 's2', 0);
+    const called = run(s, 's1', { type: 'CALL_CAMBIO' }).nextState;
+    rejects(called, 's2', inFlight, 'SNAP_REJECTED');
+    const later = script(called, ['s2', draw], ['s2', toss]);
+    rejects(later, 's1', { ...snap(later, 's1', 0), discardSeq: later.seq }, 'SNAP_REJECTED');
+  });
+
+  it('rejects on the opening discard and outside play', () => {
+    const s = rig({ hands: FIVES, discard: ['5C'] });
+    rejects(s, 's0', snap(s, 's0', 0), 'SNAP_REJECTED');
+    rejects({ ...s, phase: 'INIT_PEEK' }, 's0', snap(s, 's0', 0), 'WRONG_PHASE');
+  });
+});
+
+describe("snapping an opponent's card", () => {
+  it('snaps an opponent card without a prior peek', () => {
+    const s = opened();
+    seatOf(s, 's0').slots[1]!.knownBy = ['s0'];
+    const r = run(s, 's0', snap(s, 's1', 0));
+    expect(r.nextState).toMatchObject({
+      phase: 'GIVE', deadlineMs: NOW + 10_000, turnSeatId: 's1',
+      give: { from: 's0', to: { seatId: 's1', slotIndex: 0 } },
+    });
+    rejects(r.nextState, 's0', give(6), 'INVALID_TARGET');
+    const given = run(r.nextState, 's0', give(1));
+    expect(hand(given.nextState, 's1')).toEqual(['2H', '2D', '3D', '4D']);
+    expect(hand(given.nextState, 's0')).toEqual(['5H', '-', '3H', '4H']);
+    expect(slot(given.nextState, 's1', 0)!.knownBy).toEqual(['s0']);
+    expect(JSON.stringify(given.events)).not.toContain('rank');
+    expect(entries(given)).toMatchObject([
+      { type: 'GAVE_CARD', seatId: 's0', ownSlotIndex: 1, target: { seatId: 's1', slotIndex: 0 } },
+    ]);
+    expectFullDeck(given.nextState);
+  });
+
+  it('pauses all play during a give', () => {
+    const s = opened();
+    // 12 seconds remain on s1's draw timer when the snap lands.
+    const at = s.deadlineMs! - 12_000;
+    const paused = run(s, 's0', snap(s, 's1', 0), at).nextState;
+    for (const id of ['s0', 's1', 's2']) {
+      rejects(paused, id, draw, 'PLAY_PAUSED', at);
+      rejects(paused, id, { type: 'CALL_CAMBIO' }, 'PLAY_PAUSED', at);
+      rejects(paused, id, snap(paused, id, 1), 'PLAY_PAUSED', at);
+    }
+    rejects(paused, 's1', give(1), 'PLAY_PAUSED', at);
+    const resumed = run(paused, 's0', give(1), at + 4000).nextState;
+    expect(resumed).toMatchObject({
+      phase: 'DRAW', turnSeatId: 's1', give: null, deadlineMs: at + 4000 + 12_000,
+    });
+  });
+
+  it('gives automatically on timeout', () => {
+    const s = opened([['-', '2H', '3H'], ['5D', '2D']]);
+    const paused = run(s, 's0', snap(s, 's1', 0)).nextState;
+    const r = run(paused, null, { type: 'TIMEOUT' }, NOW + 10_000);
+    expect(hand(r.nextState, 's1')).toEqual(['2H', '2D']);
+    expect(entries(r)).toMatchObject([{ type: 'GAVE_CARD', timedOut: true }]);
+  });
+
+  it('cancels a black king whose peeked card is snapped', () => {
+    const hands = [['2H', '3H'], ['KD', '3D'], ['2S', '3S']];
+    const peeked = script(
+      rig({ hands, deck: ['KC'] }), ['s0', draw], ['s0', play],
+      ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0 }],
+    );
+    const byOwner = run(peeked, 's1', snap(peeked, 's1', 0)).nextState;
+    expect(byOwner).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', ability: null });
+    const byOther = script(peeked, ['s2', snap(peeked, 's1', 0)], ['s2', give(0)]);
+    expect(byOther).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', ability: null });
+    expect(byOther.deadlineMs).toBe(NOW + 30_000);
+    expect(hand(byOther, 's1')).toEqual(['2S', '3D']);
+  });
+
+  it('keeps a pending ability when another card is snapped', () => {
+    const s = script(
+      rig({ hands: [['2H', '3H'], ['9D', '3D'], ['2S', '3S']], deck: ['9C'] }), ['s0', draw], ['s0', play],
+    );
+    const after = script(s, ['s2', snap(s, 's1', 0)], ['s2', give(0)]);
+    expect(after).toMatchObject({ phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_OPP' } });
+  });
+});
+
+describe('emptying a hand', () => {
+  it('wins on an empty hand', () => {
+    const s = opened([['5H', '-'], ['KH', 'KD']]);
+    const r = run(s, 's0', snap(s, 's0', 0));
+    expect(r.nextState.phase).toBe('SHOWDOWN');
+    expect(r.nextState.result).toEqual({ reason: 'HAND_CLEARED', scores: { s0: 0, s1: -2 }, winners: ['s0'] });
+  });
+
+  it('wins by giving the last card', () => {
+    const s = opened([['2H'], ['5D', '2D']]);
+    const end = script(s, ['s0', snap(s, 's1', 0)], ['s0', give(0)]);
+    expect(end.result).toMatchObject({ reason: 'HAND_CLEARED', winners: ['s0'] });
+    expectFullDeck(end);
+  });
+
+  it('does not win while owed a card', () => {
+    const s = opened([['2H', '3H'], ['5D']]);
+    const paused = run(s, 's0', snap(s, 's1', 0)).nextState;
+    expect(paused.phase).toBe('GIVE');
+    expect(hand(run(paused, 's0', give(0)).nextState, 's1')).toEqual(['2H']);
+  });
+
+  it('ends the match while a card is held', () => {
+    const s = script(opened([['5H'], FIVES[1]!], ['9C']), ['s1', draw]);
+    const end = run(s, 's0', snap(s, 's0', 0)).nextState;
+    expect(end.result).toMatchObject({ reason: 'HAND_CLEARED', winners: ['s0'] });
+    expect(end).toMatchObject({ phase: 'SHOWDOWN', deadlineMs: null });
+    expect(label(end.drawn!.card)).toBe('9C');
+    expectFullDeck(end);
+  });
+});
