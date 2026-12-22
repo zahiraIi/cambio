@@ -145,6 +145,24 @@ describe('picking two cards to look at', () => {
   });
 });
 
+describe('burn card', () => {
+  const takePile = { type: 'DRAW_DISCARD' };
+  const burning = () => {
+    const s = begin(lobby(2)).nextState;
+    return run(s, null, { type: 'TIMEOUT' }, s.deadlineMs!).nextState;
+  };
+
+  it('cannot be taken, even after a Cambio call', () => {
+    rejects(burning(), 's0', takePile, 'INVALID_TARGET');
+    rejects(script(burning(), ['s0', { type: 'CALL_CAMBIO' }]), 's1', takePile, 'INVALID_TARGET');
+  });
+
+  it('is covered by the first discard, which can be taken', () => {
+    const s = script(burning(), ['s0', { type: 'DRAW_DECK' }], ['s0', { type: 'DISCARD_DRAWN', useAbility: false }]);
+    expect(run(s, 's1', takePile).nextState.drawn!.card.id).toBe(s.discard.at(-1)!.id);
+  });
+});
+
 describe('turns', () => {
   const two = (deck: string[], extra = {}) =>
     rig({ hands: [plain('H'), plain('D')], deck, discard: ['9C'], ...extra });

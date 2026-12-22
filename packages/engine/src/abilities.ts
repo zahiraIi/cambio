@@ -28,8 +28,9 @@ const occupied = (seat: Seat): SlotRef[] =>
 /** Slots the pending ability may target. */
 export function validTargets(state: RoomState): SlotRef[] {
   if (!state.ability) return [];
-  const { kind, kingTarget } = state.ability;
-  if (kind === 'BLACK_KING_SWAP') return [kingTarget!];
+  const { kind, lookedAt } = state.ability;
+  if (kind === 'LOOKING') return [];
+  if (kind === 'BLACK_KING_SWAP') return [lookedAt!];
   const wantsOwn = kind === 'PEEK_SELF';
   return state.seats
     .filter((seat) => (seat.seatId === state.turnSeatId) === wantsOwn)
@@ -66,20 +67,24 @@ export function useAbilityTarget(
 
   peek(draft, target, nowMs, events);
   if (kind === 'BLACK_KING_PEEK') {
-    draft.ability = { kind: 'BLACK_KING_SWAP', kingTarget: target };
+    draft.ability = { kind: 'BLACK_KING_SWAP', lookedAt: target };
     enterPhase(draft, 'ABILITY', nowMs);
   } else {
-    endTurn(draft, events, nowMs);
+    draft.ability = { kind: 'LOOKING', lookedAt: target };
+    draft.deadlineMs = nowMs + ABILITY_PEEK_MS;
   }
   return null;
 }
 
+/** Gives up an ability, or finishes looking at a card. */
 export function declineAbility(
   draft: RoomState, nowMs: number, events: EngineEvent[], timedOut?: true,
 ): null {
-  log(draft, events, nowMs, {
-    type: 'ABILITY_SKIPPED', seatId: draft.turnSeatId, ...(timedOut && { timedOut }),
-  });
+  if (draft.ability!.kind !== 'LOOKING') {
+    log(draft, events, nowMs, {
+      type: 'ABILITY_SKIPPED', seatId: draft.turnSeatId, ...(timedOut && { timedOut }),
+    });
+  }
   endTurn(draft, events, nowMs);
   return null;
 }

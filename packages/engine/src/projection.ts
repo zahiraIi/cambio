@@ -9,6 +9,7 @@ const PROMPTS: Record<AbilityKind, string> = {
   BLIND_SWAP: "Select one of your cards and an opponent's card to swap",
   BLACK_KING_PEEK: "Select an opponent's card to peek",
   BLACK_KING_SWAP: 'Swap the card you peeked with one of yours, or keep your hand',
+  LOOKING: 'Remember the card, then end your turn',
 };
 
 /**
@@ -54,7 +55,7 @@ export function projectForSeat(state: RoomState, viewerSeatId: string, nowMs: nu
     deadlineMs: state.deadlineMs,
     deckCount: state.deck.length,
     discardCount: state.discard.length,
-    discardTop: top ? { ...faceOf(top), cardId: top.id } : null,
+    discardTop: top ? { ...faceOf(top), cardId: top.id, canTake: !state.isDiscardLocked } : null,
     drawn: drawnView(state, viewerSeatId),
     ability: abilityView(state),
     snap: state.snapWindow && {

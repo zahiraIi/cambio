@@ -138,7 +138,7 @@ describe('fog of war', () => {
   it('knownByViewer follows a swapped card', () => {
     const s = script(
       rig({ hands: HANDS, deck: ['JC', '7C'] }),
-      ['s0', draw], ['s0', play], ['s0', use('s1', 2)],
+      ['s0', draw], ['s0', play], ['s0', use('s1', 2)], ['s0', { type: 'DECLINE_ABILITY' }],
       ['s1', draw], ['s1', play], ['s1', use('s2', 0, 2)],
     );
     const view = projectForSeat(s, 's0', NOW);

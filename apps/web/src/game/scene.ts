@@ -118,6 +118,7 @@ export class Scene {
         card = this.add(goal, isDealt || (!isFirst && isTurnedOver) ? this.deckTop() : goal.place);
       }
       if (goal.target) this.targets.set(card.root, goal.target);
+      card.root.classList.toggle('inert', !goal.target);
       card.root.setAttribute('aria-label', goal.isSeen && !goal.face ? `${goal.label}, seen` : goal.label);
       card.root.classList.toggle('seen', goal.isSeen === true);
       this.move(card, goal.place, goal.face, effects.get(goal.id) ?? GLIDE);

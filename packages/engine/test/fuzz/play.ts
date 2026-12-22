@@ -55,7 +55,7 @@ function checkInvariants(s: RoomState): void {
   if ((phase === 'DECIDE') !== (s.drawn !== null)) fail('held card out of step with phase');
   if (s.phase === 'ABILITY') {
     const targets = validTargets(s);
-    if (targets.length === 0) fail('ability without targets');
+    if (targets.length === 0 && s.ability!.kind !== 'LOOKING') fail('ability without targets');
     const filled = (id: string, i: number) => s.seats.find((x) => x.seatId === id)!.slots[i];
     if (targets.some((t) => !filled(t.seatId, t.slotIndex))) fail('ability targets an empty slot');
   }

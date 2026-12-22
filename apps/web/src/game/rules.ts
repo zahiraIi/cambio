@@ -30,6 +30,8 @@ export const seatOf = (view: SeatView, seatId: string) => view.seats.find((seat)
 export const mySeat = (view: SeatView) => seatOf(view, view.viewerSeatId);
 export const lookedAt = (view: SeatView): number => mySeat(view).slots.filter((slot) => slot?.knownByViewer).length;
 
+const canTakeDiscard = (view: SeatView): boolean => view.discardTop?.canTake ?? false;
+
 export function clickOn(view: SeatView, target: Target, chosen: SlotRef | null): Click | null {
   const me = view.viewerSeatId;
   const isMyTurn = view.turnSeatId === me;
@@ -38,7 +40,7 @@ export function clickOn(view: SeatView, target: Target, chosen: SlotRef | null):
   if (target.kind !== 'slot') {
     if (view.phase !== 'DRAW' || !isMyTurn) return null;
     if (target.kind === 'deck') return prompted({ type: 'DRAW_DECK' });
-    return view.discardTop ? prompted({ type: 'DRAW_DISCARD' }) : null;
+    return canTakeDiscard(view) ? prompted({ type: 'DRAW_DISCARD' }) : null;
   }
 
   const { seatId, slotIndex } = target;
@@ -54,7 +56,7 @@ export function clickOn(view: SeatView, target: Target, chosen: SlotRef | null):
       if (isMyTurn) return isMine ? prompted({ type: 'SWAP_DRAWN_WITH_SLOT', slotIndex }) : null;
       break;
     case 'ABILITY':
-      if (isMyTurn) return abilityClick(view, { seatId, slotIndex }, chosen);
+      if (isMyTurn && view.ability!.ability !== 'LOOKING') return abilityClick(view, { seatId, slotIndex }, chosen);
       break;
     case 'DRAW':
       break;
@@ -107,7 +109,8 @@ export function buttonsFor(view: SeatView): Button[] {
       : [discard];
   }
   if (view.phase === 'ABILITY') {
-    const text = view.ability!.ability === 'BLACK_KING_SWAP' ? 'Keep my hand' : 'Skip';
+    const { ability } = view.ability!;
+    const text = ability === 'BLACK_KING_SWAP' ? 'Keep my hand' : ability === 'LOOKING' ? 'Done looking' : 'Skip';
     return [{ text, move: { type: 'DECLINE_ABILITY' } }];
   }
   return [];
@@ -119,6 +122,7 @@ const ABILITY_PROMPTS: Record<AbilityKind, string> = {
   BLIND_SWAP: 'Pick one of your cards and one of theirs to swap',
   BLACK_KING_PEEK: 'Pick another player’s card to look at',
   BLACK_KING_SWAP: 'Swap it with one of yours, or keep your hand',
+  LOOKING: 'Remember it',
 };
 
 export const nameOf = (view: SeatView, seatId: string): string =>
@@ -137,11 +141,12 @@ export function promptFor(view: SeatView, chosen: SlotRef | null): string {
     }
     case 'DRAW':
       if (!isMyTurn) return `${who} is drawing`;
-      return view.cambio ? 'Last turn. Take a card from either pile' : 'Your turn. Take a card, or call Cambio';
+      if (view.cambio) return `Last turn. Take a card from ${canTakeDiscard(view) ? 'either pile' : 'the deck'}`;
+      return `Your turn. Take a card${canTakeDiscard(view) ? '' : ' from the deck'}, or call Cambio`;
     case 'DECIDE':
       return isMyTurn ? 'Swap it for one of your cards, or discard it' : `${who} is deciding`;
     case 'ABILITY':
-      if (!isMyTurn) return `${who} is using a power`;
+      if (!isMyTurn) return `${who} is ${view.ability!.ability === 'LOOKING' ? 'looking at a card' : 'using a power'}`;
       if (chosen) return chosen.seatId === view.viewerSeatId ? 'Now pick one of theirs' : 'Now pick one of yours';
       return ABILITY_PROMPTS[view.ability!.ability];
     case 'GIVE':

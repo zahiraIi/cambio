@@ -33,6 +33,7 @@ export function createRoom(matchId: string, config: Partial<GameConfig> = {}): R
     deadlineMs: null,
     deck: [],
     discard: [],
+    isDiscardLocked: false,
     drawn: null,
     ability: null,
     snapWindow: null,
@@ -179,6 +180,7 @@ function startGame(
   const opening = draft.deck.pop()!;
   opening.knownBy = draft.seats.map((seat) => seat.seatId);
   draft.discard = [opening];
+  draft.isDiscardLocked = true;
 
   log(draft, events, ctx.nowMs, { type: 'GAME_STARTED', seatId: ctx.seatId });
   enterPhase(draft, 'INIT_PEEK', ctx.nowMs);
@@ -237,6 +239,7 @@ function drawDeck(
 }
 
 function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): RejectReason | null {
+  if (draft.isDiscardLocked) return 'INVALID_TARGET';
   const card = draft.discard.pop();
   if (!card) return 'INVALID_TARGET';
   draft.drawn = { card, source: 'DISCARD', seatId: draft.turnSeatId! };
@@ -261,7 +264,7 @@ function discardDrawn(
   });
   const kind = useAbility && source === 'DECK' ? abilityFor(card) : null;
   if (kind) {
-    draft.ability = { kind, kingTarget: null };
+    draft.ability = { kind, lookedAt: null };
     enterPhase(draft, 'ABILITY', nowMs);
   } else {
     endTurn(draft, events, nowMs);

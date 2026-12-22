@@ -22,6 +22,7 @@ export function passTurn(draft: RoomState, nowMs: number): void {
   draft.turnSeatId = draft.seats[(current + 1) % draft.seats.length]!.seatId;
   draft.turnCount += 1;
   draft.ability = null;
+  draft.peeks = [];
   enterPhase(draft, 'DRAW', nowMs);
 }
 

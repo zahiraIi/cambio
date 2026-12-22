@@ -87,7 +87,7 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
   }
   if (s.phase === 'DRAW') {
     if (!s.cambio && s.turnCount >= o.cambioFrom && rng() < 0.15) return { seat: turn, cmd: { type: 'CALL_CAMBIO' } };
-    return { seat: turn, cmd: { type: rng() < 0.75 ? 'DRAW_DECK' : 'DRAW_DISCARD' } };
+    return { seat: turn, cmd: { type: rng() < 0.75 || s.isDiscardLocked ? 'DRAW_DECK' : 'DRAW_DISCARD' } };
   }
   if (s.phase === 'DECIDE') {
     return {
@@ -97,7 +97,7 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
         : { type: 'DISCARD_DRAWN', useAbility: rng() < 0.9 },
     };
   }
-  if (rng() < 0.1) return { seat: turn, cmd: { type: 'DECLINE_ABILITY' } };
+  if (rng() < 0.1 || s.ability!.kind === 'LOOKING') return { seat: turn, cmd: { type: 'DECLINE_ABILITY' } };
   const target = pick(validTargets(s), rng);
   const swaps = s.ability!.kind === 'BLIND_SWAP' || s.ability!.kind === 'BLACK_KING_SWAP';
   return {

@@ -7,16 +7,16 @@
     40,
     40,
     40,
-    39,
-    39
+    40,
+    40
   ],
-  "commandsAccepted": 2597,
-  "duplicatesSent": 526,
-  "duplicatesAnswered": 486,
-  "repliesRecoveredAfterRestart": 39,
-  "reconnects": 792,
+  "commandsAccepted": 2827,
+  "duplicatesSent": 566,
+  "duplicatesAnswered": 526,
+  "repliesRecoveredAfterRestart": 38,
+  "reconnects": 800,
   "timeouts": 40,
   "resultsReceived": 40,
   "resultsDeliveredMoreThanOnce": 0,
-  "seconds": 62
+  "seconds": 64
 }

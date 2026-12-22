@@ -50,7 +50,20 @@ group('clicks', () => {
     const s = playing();
     expect(clickOn(see(s, 'ben'), { kind: 'deck' }, null)).toBeNull();
     expect(click(s, 'ana', { kind: 'deck' }).drawn!.source).toBe('DECK');
-    expect(click(s, 'ana', { kind: 'discard' }).drawn!.source).toBe('DISCARD');
+  });
+
+  it('take a discard, but never the burn card', () => {
+    const s = playing();
+    expect(clickOn(see(s), { kind: 'discard' }, null)).toBeNull();
+    expect(promptFor(see(s), null)).toBe('Your turn. Take a card from the deck, or call Cambio');
+    const called = step(s, 'ana', { type: 'CALL_CAMBIO' });
+    expect(promptFor(see(called, 'ben'), null)).toBe('Last turn. Take a card from the deck');
+    const next = step(drawing('2', 'H'), 'ana', { type: 'DISCARD_DRAWN' });
+    expect(click(next, 'ben', { kind: 'discard' }).drawn!.source).toBe('DISCARD');
+    expect(promptFor(see(next, 'ben'), null)).toBe('Your turn. Take a card, or call Cambio');
+    Object.assign(next.seats[0]!.slots[0]!, { rank: '2' });
+    const stacked = click(next, 'ana', slot('ana', 0));
+    expect(clickOn(see(stacked, 'ben'), { kind: 'discard' }, null)).toBeNull();
   });
 
   it('swap a drawn card in, never into someone else’s hand', () => {
@@ -92,15 +105,32 @@ group('clicks', () => {
   });
 });
 
+group('looking at a card', () => {
+  const used = step(drawing('7', 'H'), 'ana', { type: 'DISCARD_DRAWN' });
+  const s = click(used, 'ana', slot('ben', 0));
+
+  it('lasts until you say so, still on your turn', () => {
+    expect(see(s).seats[1]!.slots[0]).toMatchObject({ faceUp: true });
+    expect(promptFor(see(s), null)).toBe('Remember it');
+    expect(promptFor(see(s, 'ben'), null)).toBe('ana is looking at a card');
+    const [done] = buttonsFor(see(s));
+    expect(done!.text).toBe('Done looking');
+    expect(see(step(s, 'ana', done!.move)).seats[1]!.slots[0]).toMatchObject({ faceUp: false });
+  });
+
+  it('does not stop you snapping', () => {
+    expect(clickOn(see(s), slot('ana', 1), null)).toMatchObject({ move: { type: 'SNAP_ATTEMPT' } });
+  });
+});
+
 group('buttons', () => {
   it('offer a power only for a card from the deck', () => {
     expect(buttonsFor(see(drawing('7', 'H'))).map((b) => b.text)).toEqual(['Discard and peek at theirs', 'Just discard']);
     expect(buttonsFor(see(drawing('10', 'H'))).map((b) => b.text)).toEqual(['Discard and peek at your own', 'Just discard']);
     expect(buttonsFor(see(drawing('K', 'H'))).map((b) => b.text)).toEqual(['Discard']);
-    const s = structuredClone(playing());
-    Object.assign(s.discard.at(-1)!, { rank: '7', suit: 'H' });
-    expect(buttonsFor(see(click(s, 'ana', { kind: 'discard' }))).map((b) => b.text)).toEqual(['Discard']);
-    expect(buttonsFor(see(s, 'ben'))).toEqual([]);
+    const s = step(drawing('7', 'H'), 'ana', { type: 'DISCARD_DRAWN', useAbility: false });
+    expect(buttonsFor(see(click(s, 'ben', { kind: 'discard' }), 'ben')).map((b) => b.text)).toEqual(['Discard']);
+    expect(buttonsFor(see(s))).toEqual([]);
   });
 });
 

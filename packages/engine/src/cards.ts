@@ -33,6 +33,7 @@ export function placeOnDiscard(draft: RoomState, card: Card): void {
 /** A turn's discard. Opens a new snap window unless Cambio has been called. */
 export function discardCard(draft: RoomState, card: Card): void {
   placeOnDiscard(draft, card);
+  draft.isDiscardLocked = false;
   draft.snapWindow = draft.cambio
     ? null
     : { discardSeq: draft.seq, rank: card.rank, claimed: false };

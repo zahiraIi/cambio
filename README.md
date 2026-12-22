@@ -67,7 +67,7 @@ releasing a burst of moves. It then accounts for every step of every match. In t
 (`bench/results/recovery.json`):
 
 - 40 of 40 matches finished, with no accepted move lost or applied twice.
-- 39 moves were saved but unanswered when the server died. Resending them returned the saved reply.
+- 38 moves were saved but unanswered when the server died. Resending them returned the saved reply.
 - All 40 signed results arrived.
 
 This runs on one machine. It says nothing about speed over a network.

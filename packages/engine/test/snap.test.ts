@@ -129,6 +129,17 @@ describe('rejected snaps', () => {
     expect(run(s, 's2', snap(s, 's2', 0)).nextState.phase).toBe('DECIDE');
   });
 
+  it('puts a card on the pile that nobody may take until the next discard', () => {
+    const s = opened();
+    const stacked = run(s, 's2', snap(s, 's2', 0)).nextState;
+    rejects(stacked, 's1', { type: 'DRAW_DISCARD' }, 'INVALID_TARGET');
+    // A Cambio call clears the snap window, but not this.
+    const called = run(stacked, 's1', { type: 'CALL_CAMBIO' }).nextState;
+    rejects(called, 's2', { type: 'DRAW_DISCARD' }, 'INVALID_TARGET');
+    const next = script(stacked, ['s1', draw], ['s1', toss]);
+    expect(run(next, 's2', { type: 'DRAW_DISCARD' }).nextState.drawn!.source).toBe('DISCARD');
+  });
+
   it('closes the window when its card is taken from the pile', () => {
     const s = opened();
     const inFlight = snap(s, 's2', 0);
@@ -234,6 +245,14 @@ describe("snapping an opponent's card", () => {
     const next = script(peeked, ['s1', snap(peeked, 's2', 0)], ['s1', give(0)]);
     expect(next).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', ability: null });
     expect(hand(next, 's2')).toEqual(['4D', '3S']);
+  });
+
+  it('ends the turn of a player whose looked-at card is snapped', () => {
+    const s = script(
+      rig({ hands: [['2H', '3H'], ['7D', '3D'], ['2S', '3S']], deck: ['7C'] }), ['s0', draw], ['s0', play],
+      ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0 }],
+    );
+    expect(run(s, 's1', snap(s, 's1', 0)).nextState).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', peeks: [] });
   });
 
   it('keeps a pending ability when another card is snapped', () => {

@@ -87,6 +87,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .side::after, .sheet::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: #0a0908; opacity: 0; transition: opacity .25s; pointer-events: none; }
 .dimmed .card:not(.lit) .side::after, .dimmed .sheet::after { opacity: .55; }
 
+/* Browsers can pick a buried pile card over the top one when hit-testing in 3D. */
+.card.inert, .card.inert * { pointer-events: none; }
 .live { cursor: pointer; }
 .card.live:hover .tilt, .card.live:focus-visible .tilt { transform: translateZ(16px) translateY(-6px); }
 .card.prompted .side, .deck.prompted .sheet:last-child { box-shadow: 0 2px 0 #b9b1a1, 0 0 0 4px var(--gold), 0 0 22px 3px #f2b44188; }

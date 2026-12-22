@@ -39,7 +39,9 @@ export interface Seat {
 export type Phase = 'LOBBY' | 'INIT_PEEK' | 'DRAW' | 'DECIDE' | 'ABILITY' | 'GIVE' | 'SHOWDOWN';
 
 export type AbilityKind =
-  | 'PEEK_SELF' | 'PEEK_OPP' | 'BLIND_SWAP' | 'BLACK_KING_PEEK' | 'BLACK_KING_SWAP';
+  | 'PEEK_SELF' | 'PEEK_OPP' | 'BLIND_SWAP' | 'BLACK_KING_PEEK' | 'BLACK_KING_SWAP'
+  /** Has used a peek and is still looking. The turn ends with the look. */
+  | 'LOOKING';
 
 export interface SlotRef {
   seatId: string;
@@ -72,8 +74,10 @@ export interface RoomState {
   deck: Card[];
   /** Top card is the last element. */
   discard: Card[];
+  /** The top discard is the burn card or was snapped there, so nobody may take it. */
+  isDiscardLocked: boolean;
   drawn: { card: Card; source: 'DECK' | 'DISCARD'; seatId: string } | null;
-  ability: { kind: AbilityKind; kingTarget: SlotRef | null } | null;
+  ability: { kind: AbilityKind; lookedAt: SlotRef | null } | null;
   /** `discardSeq` is the `seq` of the command that made the discard. */
   snapWindow: { discardSeq: number; rank: Rank; claimed: boolean } | null;
   give: { from: string; to: SlotRef; resumePhase: Phase; resumeRemainingMs: number } | null;

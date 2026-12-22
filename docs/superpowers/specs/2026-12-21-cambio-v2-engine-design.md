@@ -37,6 +37,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 
 - 2-6 seats. 54 cards (jokers configurable off). Red King -1, Joker 0, Ace 1, 2-10 face value, J/Q 10, Black King 10 (configurable).
 - Four face-down cards each, slots 0-3. Slots 2 and 3 are shown to their owner automatically for 10 seconds, then seat 0 begins **(call: automatic, so no peek command is needed)**.
+- The card turned face up at the deal is the burn card: nobody may take it. Nor may anyone take a card that was snapped onto the pile. The next turn discard can be taken as usual.
 - A turn: call Cambio, or draw from the deck or discard pile. Then swap the drawn card into an occupied slot, or discard it.
 - Discarding a card drawn from the deck may trigger its ability; the player can opt out. Swapped-out cards and cards taken from the discard pile never trigger one.
 - 7/8: peek opponent. 9/10: peek own. J/Q: blind swap. Black King: peek one opponent card, then optionally swap it with one of your own.
@@ -98,7 +99,7 @@ Command deduplication belongs to the real-time project.
 - `projectForSeat` builds a view from an allow-list; it never copies state and deletes fields.
 - It never exposes the seed, deck order, another seat's drawn deck card, or another seat's peeks.
 - The viewer sees a face-down card's value only during their own active peek. Moving or discarding the card ends the peek.
-- An ability peek lasts 5 seconds **(call)** and does not hold up the next turn. `projectForSeat` takes `nowMs` so an expired peek is never shown.
+- An ability peek lasts up to 5 seconds **(call)**. The turn lasts as long as the look, so the card is face down before the next turn begins. The player can end it early with `DECLINE_ABILITY`. `projectForSeat` takes `nowMs` so an expired peek is never shown.
 - Knowledge is tracked per card, so `knownByViewer` follows a card the viewer has seen when it changes slots. It is cleared on reshuffle.
 - Card IDs are opaque, derived from the secret seed, and replaced on reshuffle. Otherwise a discarded card could be recognized later.
 - Events carry an audience. Public log entries never name a hidden card.

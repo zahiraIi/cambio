@@ -66,7 +66,7 @@ export interface SeatView {
   deadlineMs: number | null;
   deckCount: number;
   discardCount: number;
-  discardTop: (CardFace & { cardId: string }) | null;
+  discardTop: (CardFace & { cardId: string; canTake: boolean }) | null;
   drawn: {
     seatId: string;
     source: 'DECK' | 'DISCARD';
@@ -185,6 +185,7 @@ const seatView: z.ZodType<SeatView> = z.strictObject({
     rank,
     suit,
     cardId: z.string(),
+    canTake: z.boolean(),
   }).nullable(),
   drawn: z.strictObject({
     seatId,
@@ -194,7 +195,7 @@ const seatView: z.ZodType<SeatView> = z.strictObject({
   }).nullable(),
   ability: z.strictObject({
     actorSeatId: seatId,
-    ability: z.enum(['PEEK_SELF', 'PEEK_OPP', 'BLIND_SWAP', 'BLACK_KING_PEEK', 'BLACK_KING_SWAP']),
+    ability: z.enum(['PEEK_SELF', 'PEEK_OPP', 'BLIND_SWAP', 'BLACK_KING_PEEK', 'BLACK_KING_SWAP', 'LOOKING']),
     promptText: z.string(),
     validTargets: z.array(slotRef),
     validOwnSlots: z.array(slotIndex),

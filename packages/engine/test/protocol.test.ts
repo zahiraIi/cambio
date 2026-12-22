@@ -41,7 +41,7 @@ const view: SeatView = {
     },
   ],
   turnSeatId: 's0', turnCount: 1, deadlineMs: 5, deckCount: 40, discardCount: 1,
-  discardTop: { rank: 'J', suit: 'S', cardId: 'ef' },
+  discardTop: { rank: 'J', suit: 'S', cardId: 'ef', canTake: false },
   drawn: { seatId: 's0', source: 'DECK', cardId: 'gh' },
   ability: {
     actorSeatId: 's0', ability: 'BLIND_SWAP', promptText: 'Pick', validOwnSlots: [0],

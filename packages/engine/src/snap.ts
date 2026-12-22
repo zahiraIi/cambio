@@ -40,10 +40,11 @@ export function snapAttempt(
   snapWindow.claimed = true;
   owner.slots[target.slotIndex] = null;
   placeOnDiscard(draft, card);
+  draft.isDiscardLocked = true;
   log(draft, events, nowMs, {
     type: 'SNAPPED', seatId: snapperId, target, card: { rank: card.rank, suit: card.suit },
   });
-  cancelKingSwapOn(draft, target);
+  cancelLookAt(draft, target);
 
   if (owner !== snapper) {
     draft.give = {
@@ -79,7 +80,7 @@ export function giveCard(
     ...(ownSlotIndex === null && { timedOut: true }),
   });
 
-  cancelKingSwapOn(draft, { seatId: from, slotIndex });
+  cancelLookAt(draft, { seatId: from, slotIndex });
 
   if (cardCount(giver) === 0) {
     showdown(draft, events, nowMs, 'HAND_CLEARED', from);
@@ -102,10 +103,10 @@ function takePenalty(
   return slotIndex;
 }
 
-/** A black king cannot swap a card that has just been snapped or given away. */
-function cancelKingSwapOn(draft: RoomState, target: SlotRef): void {
-  const kingTarget = draft.ability?.kingTarget;
-  if (kingTarget?.seatId === target.seatId && kingTarget.slotIndex === target.slotIndex) {
+/** Nobody can go on looking at, or swap, a card that has just been snapped or given away. */
+function cancelLookAt(draft: RoomState, target: SlotRef): void {
+  const lookedAt = draft.ability?.lookedAt;
+  if (lookedAt?.seatId === target.seatId && lookedAt.slotIndex === target.slotIndex) {
     draft.ability = null;
   }
 }

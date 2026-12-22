@@ -103,7 +103,7 @@ function decideDraw(view: SeatView, own: KnownSlot[], worst: KnownSlot): BotActi
     return { type: 'CALL_CAMBIO' };
   }
   const top = view.discardTop;
-  return top && worst.value - cardValue(top, view.config) >= TAKE_DISCARD_GAIN
+  return top?.canTake && worst.value - cardValue(top, view.config) >= TAKE_DISCARD_GAIN
     ? { type: 'DRAW_DISCARD' }
     : { type: 'DRAW_DECK' };
 }
@@ -119,6 +119,8 @@ function decideAbility(
   const unknownIn = (slots: KnownSlot[]) => slots.find((slot) => !slot.face);
 
   switch (view.ability!.ability) {
+    case 'LOOKING':
+      return decline;
     case 'PEEK_SELF': {
       const slot = unknownIn(own);
       return slot ? target(slot) : decline;

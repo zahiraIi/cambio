@@ -3,7 +3,7 @@ import { decideSnap, decideTurn, observe, type BotMemory } from '../src/bot.ts';
 import { projectForSeat } from '../src/projection.ts';
 import type { Difficulty, RoomState } from '../src/types.ts';
 import { BotTable } from './bots.ts';
-import { face, NOW, rig, script, seatOf } from './helpers.ts';
+import { face, NOW, rig, script, seatOf, slot } from './helpers.ts';
 import { mustApply, rngFrom, startMatch, TIMEOUT } from './random.ts';
 
 const never = () => 0.999;
@@ -55,6 +55,31 @@ describe('bot memory', () => {
   });
 });
 
+describe('bot memory after a blind swap', () => {
+  // s1 is the bot. It knows its own 5D, which s0 swaps for a 9H the bot has never seen.
+  const start = rig({ hands: [['9H', 'AH', '2H', '3H'], ['5D', 'AD', '2D', '3D']], deck: ['9S', '9C', 'QC'] });
+  const before = observe(knows(start, ['s1', 0]), projectForSeat(start, 's1', NOW), 'tactical', never);
+  const swapped = script(start, ['s0', draw], ['s0', play],
+    ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0, ownSlotIndex: 0 }]);
+  const see = (s: RoomState, memory: BotMemory) => observe(memory, projectForSeat(s, 's1', NOW), 'tactical', never);
+
+  it('knows nothing about the card it was given, so cannot snap it', () => {
+    const memory = see(swapped, before);
+    expect(memory).not.toHaveProperty([slot(swapped, 's1', 0)!.id]);
+    expect(projectForSeat(swapped, 's1', NOW).seats[1]!.slots[0]).toMatchObject({ knownByViewer: false, faceUp: false });
+    const nine = script(swapped, ['s1', draw], ['s1', toss]);
+    expect(snap(nine, 's1', see(nine, memory))).toBeNull();
+  });
+
+  it('knows that card once it has peeked at it', () => {
+    const looking = script(swapped, ['s1', draw], ['s1', play],
+      ['s1', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0 }]);
+    expect(snap(looking, 's1', see(looking, see(swapped, before)))).toMatchObject({
+      type: 'SNAP_ATTEMPT', targetSeatId: 's1', targetSlotIndex: 0,
+    });
+  });
+});
+
 describe('bot turns', () => {
   it('picks two cards to look at, then waits', () => {
     let s = startMatch({ seed: 1, seats: 2 });
@@ -79,6 +104,10 @@ describe('bot turns', () => {
     expect(turn(poor, 's0', {})).toEqual({ type: 'DRAW_DECK' });
   });
 
+  it('leaves a pile card it may not take, however good', () => {
+    expect(turn({ ...rig({ hands, discard: ['KH'] }), isDiscardLocked: true }, 's0', {})).toEqual({ type: 'DRAW_DECK' });
+  });
+
   it('swaps into its worst slot only when that helps', () => {
     const low = script(rig({ hands, deck: ['5C'] }), ['s0', draw]);
     expect(turn(low, 's0', knows(low, ['s0', 1]))).toEqual({ type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 1 });
@@ -96,6 +125,12 @@ describe('bot turns', () => {
     expect(turn(s, 's0', knows(s, ['s0', 0], ['s0', 1], ['s0', 3])))
       .toEqual({ type: 'USE_ABILITY_TARGET', targetSeatId: 's0', targetSlotIndex: 2 });
     expect(turn(s, 's0', knows(s, ['s0', 0], ['s0', 1], ['s0', 2], ['s0', 3]))).toEqual({ type: 'DECLINE_ABILITY' });
+  });
+
+  it('ends its turn once it has looked', () => {
+    const s = script(rig({ hands, deck: ['9C'] }), ['s0', draw], ['s0', play],
+      ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's0', targetSlotIndex: 0 }]);
+    expect(turn(s, 's0', {})).toEqual({ type: 'DECLINE_ABILITY' });
   });
 
   it('blind swaps only a card it knows is bad', () => {

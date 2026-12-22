@@ -29,7 +29,7 @@ describe('abilities', () => {
 
   it('waits for a target', () => {
     expect(after('7C')).toMatchObject({
-      phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_OPP', kingTarget: null },
+      phase: 'ABILITY', turnSeatId: 's0', ability: { kind: 'PEEK_OPP', lookedAt: null },
       deadlineMs: NOW + 15_000,
     });
   });
@@ -43,7 +43,9 @@ describe('abilities', () => {
       { seq: r.nextState.seq, atMs: NOW, type: 'PEEKED', seatId: 's0', target: { seatId: target, slotIndex: 2 } },
     ]);
     expect(slot(r.nextState, target, 2)!.knownBy).toEqual(['s0']);
-    expect(r.nextState).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', ability: null });
+    expect(r.nextState).toMatchObject({
+      phase: 'ABILITY', turnSeatId: 's0', deadlineMs: NOW + 5000, ability: { kind: 'LOOKING' },
+    });
     expect(r.nextState.peeks).toMatchObject([
       { viewerSeatId: 's0', seatId: target, slotIndex: 2, expiresAtMs: NOW + 5000 },
     ]);
@@ -70,7 +72,7 @@ describe('abilities', () => {
     expect(peeks(peeked)).toMatchObject([{ audience: 's0', card: face('AS') }]);
     expect(peeked.nextState).toMatchObject({
       phase: 'ABILITY', turnSeatId: 's0', deadlineMs: NOW + 15_100,
-      ability: { kind: 'BLACK_KING_SWAP', kingTarget: { seatId: 's2', slotIndex: 0 } },
+      ability: { kind: 'BLACK_KING_SWAP', lookedAt: { seatId: 's2', slotIndex: 0 } },
     });
     rejects(peeked.nextState, 's0', use('s1', 0, 3), 'INVALID_TARGET');
     rejects(peeked.nextState, 's0', use('s2', 0), 'INVALID_TARGET');
@@ -124,16 +126,28 @@ describe('abilities', () => {
     expect(hand(end, 's0')[0]).toBe('4D');
   });
 
-  it('ends a peek when its card moves', () => {
-    let s = run(after('7C'), 's0', use('s1', 2)).nextState;
-    expect(s.peeks).toHaveLength(1);
-    s = script(s, ['s1', draw], ['s1', { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 2 }]);
-    expect(s.peeks).toEqual([]);
+  it('turns a looked-at card face down before the next turn', () => {
+    const looking = run(after('7C'), 's0', use('s1', 2)).nextState;
+    const next = { phase: 'DRAW', turnSeatId: 's1', ability: null, peeks: [] };
+    const done = run(looking, 's0', decline, NOW + 100);
+    expect(done.nextState).toMatchObject({ ...next, deadlineMs: NOW + 30_100 });
+    // Looking used the ability, so it must not be reported as skipped.
+    expect(entries(done)).toEqual([]);
+    rejects(looking, null, { type: 'TIMEOUT' }, 'NOT_EXPIRED', NOW + 4999);
+    expect(run(looking, null, { type: 'TIMEOUT' }, NOW + 5000).nextState).toMatchObject(next);
+    rejects(looking, 's0', use('s1', 1), 'INVALID_TARGET');
+    // A black king's card too, when its player keeps their hand early.
+    expect(script(after('KC'), ['s0', use('s1', 2)], ['s0', decline])).toMatchObject(next);
   });
 
   it('drops expired peeks', () => {
-    const s = run(after('7C'), 's0', use('s1', 2)).nextState;
-    expect(run(s, 's1', draw, NOW + 5000).nextState.peeks).toEqual([]);
+    const s = run(after('KC'), 's0', use('s1', 2)).nextState;
+    const miss = {
+      type: 'SNAP_ATTEMPT', targetSeatId: 's2', targetSlotIndex: 0,
+      targetCardId: slot(s, 's2', 0)!.id, discardSeq: s.snapWindow!.discardSeq,
+    };
+    expect(run(s, 's2', miss, NOW + 4999).nextState.peeks).toHaveLength(1);
+    expect(run(s, 's2', miss, NOW + 5000).nextState.peeks).toEqual([]);
   });
 
   it('skips the ability of a card tossed in the previous turn', () => {
