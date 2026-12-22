@@ -1,4 +1,4 @@
-import { runInDurableObject } from 'cloudflare:test';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import type { EngineCommand, Phase, RoomState } from '@cambio/engine';
 import { applyCommand } from '@cambio/engine';
@@ -89,4 +89,21 @@ export async function startedRoom(...names: string[]): Promise<{ code: string; c
   room.clients[0]!.send({ type: 'START_GAME' });
   await Promise.all(room.clients.map((c) => c.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK')));
   return room;
+}
+
+/** Sets the room's clock. A restart puts the real one back. */
+export const setClock = (code: string, nowMs: number): Promise<void> =>
+  inside(code, (room) => {
+    room.now = () => nowMs;
+  });
+
+export const alarmTime = (code: string): Promise<number | null> => inside(code, (_room, ctx) => ctx.storage.getAlarm());
+
+/** Moves the clock to the room's alarm and fires it. Returns the new time. */
+export async function advance(code: string, lateByMs = 0): Promise<number> {
+  const at = await alarmTime(code);
+  if (at === null) throw new Error('no alarm set');
+  await setClock(code, at + lateByMs);
+  await runDurableObjectAlarm(stubFor(code));
+  return at + lateByMs;
 }

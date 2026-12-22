@@ -46,12 +46,16 @@ export class TestClient {
   readonly received: S2C[] = [];
   readonly closed: Promise<{ code: number }>;
   view!: SeatView;
+  private closeCode: number | null = null;
   private unread: S2C[] = [];
   private waiting: (() => void)[] = [];
 
   private constructor(readonly socket: WebSocket) {
     this.closed = new Promise((resolve) => {
-      socket.addEventListener('close', (e) => resolve({ code: e.code }));
+      socket.addEventListener('close', (e) => {
+        this.closeCode = e.code;
+        resolve({ code: e.code });
+      });
     });
     socket.addEventListener('message', (e) => {
       if (e.data === 'pong') return;
@@ -98,7 +102,9 @@ export class TestClient {
     for (;;) {
       const at = this.unread.findIndex((m) => m.type === type && where(m as Of<T>));
       if (at >= 0) return this.unread.splice(0, at + 1).at(-1) as Of<T>;
-      if (Date.now() > deadline) throw new Error(`no ${type}; saw ${this.received.map((m) => m.type).join()}`);
+      if (Date.now() > deadline) {
+        throw new Error(`no ${type}; close code ${this.closeCode}; saw ${this.received.map((m) => m.type).join()}`);
+      }
       await new Promise<void>((resolve) => {
         this.waiting.push(resolve);
         setTimeout(resolve, 100);

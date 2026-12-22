@@ -1,9 +1,11 @@
 import { DurableObject } from 'cloudflare:workers';
-import type { CommandCtx, EngineCommand, EngineEvent, S2C } from '@cambio/engine';
+import type { CommandCtx, EngineCommand, EngineEvent, GameCommand, S2C } from '@cambio/engine';
 import { applyCommand, C2SSchema, createSeed, eventsForSeat, projectForSeat } from '@cambio/engine';
 import { z } from 'zod';
 import type { Player } from './auth.ts';
+import { botCommand, planBots } from './bots.ts';
 import { newRecord, RecordStore, type RoomRecord } from './record.ts';
+import { type Due, nextDue } from './schedule.ts';
 import { CLOSE, type CloseCode, PLAYER_HEADER, refuse, upgraded } from './sockets.ts';
 
 const MAX_MESSAGE_BYTES = 4096;
@@ -12,6 +14,8 @@ const MAX_CONNECTIONS_PER_PLAYER = 3;
 const SAVED_ACKS = 32;
 const REMEMBERED_REJECTIONS = 256;
 const RECENT_LOG = 50;
+const MAX_DUE_PER_ALARM = 200;
+const RETRY_ALARM_MS = 30_000;
 
 type Ack = Extract<S2C, { type: 'CMD_ACK' }>;
 /** Survives hibernation with its socket. */
@@ -25,6 +29,16 @@ interface Sender {
   userId: string;
   clientCmdId: string;
 }
+interface CommitOptions {
+  /** When it happened, if not now. */
+  nowMs?: number;
+  /** The client to acknowledge. */
+  sender?: Sender;
+  /** Further changes to save in the same write. */
+  amend?: (next: RoomRecord) => void;
+  /** Someone who has just taken a seat. */
+  newcomer?: { userId: string; seatId: string };
+}
 
 const envelope = z.object({ clientCmdId: z.uuidv4() });
 
@@ -33,6 +47,10 @@ export class CambioRoom extends DurableObject<Env> {
   now = (): number => Date.now();
   private readonly store = new RecordStore(this.ctx.storage);
   private record: RoomRecord | null = this.store.load();
+  /** The alarm now set. Kept in memory because reading it back is cheap and saving it is not. */
+  private alarmAtMs: number | null = null;
+  /** Set while catching up, when the next alarm is not yet known. */
+  private isHandlingAlarm = false;
   /** Lost on restart, which is harmless: a rejected command changed nothing. */
   private readonly rejections = new Map<string, Ack>();
   private readonly messageRates = new WeakMap<WebSocket, { second: number; count: number }>();
@@ -41,6 +59,9 @@ export class CambioRoom extends DurableObject<Env> {
     super(ctx, env);
     // Answered by the runtime, so heartbeats never wake a hibernating room.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    void ctx.blockConcurrencyWhile(async () => {
+      this.alarmAtMs = await ctx.storage.getAlarm();
+    });
   }
 
   /** Claims this room code. Returns false if it is already in use. */
@@ -69,6 +90,7 @@ export class CambioRoom extends DurableObject<Env> {
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, [player.userId]);
     server.serializeAttachment({ player, seatId, connectedAtMs: this.now() } satisfies Attachment);
+    this.arm();
     if (seatId) this.sendSnapshot(server, seatId);
     return upgraded(client);
   }
@@ -99,7 +121,7 @@ export class CambioRoom extends DurableObject<Env> {
     try {
       reason = cmd.type === 'JOIN_SEAT'
         ? this.join(player, seatId, cmd, sender)
-        : this.commit(cmd, { seatId, ...(cmd.type === 'START_GAME' && { seed: createSeed() }) }, sender);
+        : this.commit(cmd, { seatId, ...(cmd.type === 'START_GAME' && { seed: createSeed() }) }, { sender });
     } catch (error) {
       // Most likely the daily write quota. Nothing was applied, so a resend may succeed.
       console.error('command failed', error instanceof Error ? error.message : error);
@@ -121,6 +143,64 @@ export class CambioRoom extends DurableObject<Env> {
     close(socket, 1011, 'Connection error');
   }
 
+  // ------------------------------------------------------------------ alarms
+
+  /** Handles everything due, oldest first and at its own time, so a late alarm replays in order. */
+  override alarm(): void {
+    this.alarmAtMs = null;
+    this.isHandlingAlarm = true;
+    let retryAtMs: number | null = null;
+    try {
+      for (let i = 0; this.record && i < MAX_DUE_PER_ALARM; i++) {
+        const due = nextDue(this.record);
+        if (!due || due.atMs > this.now()) break;
+        this.handle(due);
+      }
+    } catch (error) {
+      // Most likely the daily write quota. Without another alarm the match would stop for good.
+      console.error('alarm failed', error instanceof Error ? error.message : error);
+      retryAtMs = this.now() + RETRY_ALARM_MS;
+    }
+    this.isHandlingAlarm = false;
+    if (retryAtMs === null) this.arm();
+    else this.setAlarm(retryAtMs);
+  }
+
+  private handle(due: Due): void {
+    if (due.kind === 'TIMEOUT') {
+      this.commit({ type: 'TIMEOUT' }, { seatId: null }, { nowMs: due.atMs });
+      return;
+    }
+    const which = due.kind === 'BOT_TURN' ? 'turn' : 'snap';
+    const plan = this.record!.bots[which]!;
+    const action = botCommand(this.record!, plan, due.atMs);
+    const spend = (next: RoomRecord) => {
+      next.bots[which] = null;
+    };
+    const rejected = !action || this.commit(
+      { ...action, clientCmdId: crypto.randomUUID(), expectedSeq: this.record!.state.seq } as GameCommand,
+      { seatId: plan.seatId }, { nowMs: due.atMs, amend: spend },
+    );
+    // A plan can be overtaken, for example by a faster snap. Forget it or it would stay due.
+    if (rejected) this.amend(spend);
+  }
+
+  /** Sets the alarm if something is due before it. Every other change of plan costs no write. */
+  private arm(): void {
+    if (this.isHandlingAlarm) return;
+    const due = this.record && nextDue(this.record);
+    if (!due || (this.alarmAtMs !== null && this.alarmAtMs <= due.atMs)) return;
+    this.setAlarm(due.atMs);
+  }
+
+  private setAlarm(atMs: number): void {
+    this.alarmAtMs = atMs;
+    this.ctx.storage.setAlarm(atMs).catch(() => {
+      // Unset, so the next message or connection arms it again.
+      this.alarmAtMs = null;
+    });
+  }
+
   // ---------------------------------------------------------------- commands
 
   private join(
@@ -129,46 +209,59 @@ export class CambioRoom extends DurableObject<Env> {
     const seatId = seated ?? `seat-${crypto.randomUUID().slice(0, 8)}`;
     return this.commit(cmd, {
       seatId, joiner: { displayName: player.displayName, cosmetics: player.cosmetics },
-    }, sender, (next) => {
-      next.players[seatId] = player;
-    }, () => {
-      for (const socket of this.ctx.getWebSockets(player.userId)) {
-        socket.serializeAttachment({ ...attachmentOf(socket), seatId });
-      }
-      return seatId;
+    }, {
+      sender,
+      amend: (next) => {
+        next.players[seatId] = player;
+      },
+      newcomer: { userId: player.userId, seatId },
     });
   }
 
   /**
-   * The only way state changes: apply, save, then send. The record is replaced only after a
+   * The only way a match changes: apply, save, then send. The record is replaced only after a
    * successful save, so a storage failure leaves the room as it was. Returns a rejection reason.
    */
   private commit(
-    cmd: EngineCommand, ctx: Omit<CommandCtx, 'nowMs'>, sender?: Sender,
-    amend?: (next: RoomRecord) => void, afterSave?: () => string,
+    cmd: EngineCommand, ctx: Omit<CommandCtx, 'nowMs'>, o: CommitOptions = {},
   ): string | null {
-    const result = applyCommand(this.record!.state, cmd, { ...ctx, nowMs: this.now() });
+    const nowMs = o.nowMs ?? this.now();
+    const result = applyCommand(this.record!.state, cmd, { ...ctx, nowMs });
     if (!result.ok) return result.reason;
 
-    const next = structuredClone(this.record!);
-    next.state = result.nextState;
-    for (const event of result.events) if ('entry' in event) next.log.push(event.entry);
-    if (sender) {
-      const acks = [...(next.acks[sender.userId] ?? []), { clientCmdId: sender.clientCmdId, seq: next.state.seq }];
-      next.acks[sender.userId] = acks.slice(-SAVED_ACKS);
-    }
-    amend?.(next);
-    this.save(next);
+    const { sender, newcomer } = o;
+    this.amend((next) => {
+      next.state = result.nextState;
+      for (const event of result.events) if ('entry' in event) next.log.push(event.entry);
+      if (sender) {
+        const acks = [...(next.acks[sender.userId] ?? []), { clientCmdId: sender.clientCmdId, seq: next.state.seq }];
+        next.acks[sender.userId] = acks.slice(-SAVED_ACKS);
+      }
+      o.amend?.(next);
+      planBots(next, nowMs, Math.random, Number(this.env.BOT_DELAY_SCALE));
+    });
 
-    const newcomer = afterSave?.();
-    if (sender) send(sender.socket, accepted(sender.clientCmdId, next.state.seq));
-    this.broadcast(result.events, newcomer);
+    if (newcomer) {
+      for (const socket of this.ctx.getWebSockets(newcomer.userId)) {
+        socket.serializeAttachment({ ...attachmentOf(socket), seatId: newcomer.seatId });
+      }
+    }
+    if (sender) send(sender.socket, accepted(sender.clientCmdId, result.nextState.seq));
+    this.broadcast(result.events, newcomer?.seatId);
     return null;
+  }
+
+  /** Edits a copy of the record and saves it. */
+  private amend(edit: (next: RoomRecord) => void): void {
+    const next = structuredClone(this.record!);
+    edit(next);
+    this.save(next);
   }
 
   private save(next: RoomRecord): void {
     this.store.save(next);
     this.record = next;
+    this.arm();
   }
 
   private earlierReply({ userId, clientCmdId }: Sender): Ack | undefined {

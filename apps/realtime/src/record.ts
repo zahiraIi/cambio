@@ -27,10 +27,14 @@ export interface RoomRecord {
   /** Since when no human has been connected. */
   emptySinceMs: number | null;
   finishedAtMs: number | null;
-  bots: { memories: Record<string, BotMemory>; turn: BotPlan | null; snap: BotPlan | null };
+  bots: {
+    memories: Record<string, BotMemory>;
+    turn: BotPlan | null;
+    snap: BotPlan | null;
+    /** The last discard bots considered snapping. They get one chance at each. */
+    consideredDiscardSeq: number | null;
+  };
   settlement: { body: string; attempts: number; nextAtMs: number; firstAtMs: number } | null;
-  /** The alarm currently set, so it is only rewritten when something is due sooner. */
-  alarmAtMs: number | null;
 }
 
 export function newRecord(roomCode: string, config: Partial<GameConfig>, nowMs: number): RoomRecord {
@@ -45,9 +49,8 @@ export function newRecord(roomCode: string, config: Partial<GameConfig>, nowMs: 
     awaySinceMs: {},
     emptySinceMs: nowMs,
     finishedAtMs: null,
-    bots: { memories: {}, turn: null, snap: null },
+    bots: { memories: {}, turn: null, snap: null, consideredDiscardSeq: null },
     settlement: null,
-    alarmAtMs: null,
   };
 }
 
