@@ -3,13 +3,17 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.18.2",
-  "engines": { "node": ">=20.18" },
+  "engines": {
+    "node": ">=22.19"
+  },
   "scripts": {
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck"
   },
   "pnpm": {
-    "overrides": { "vite": "^6" },
-    "onlyBuiltDependencies": ["esbuild"]
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
   }
 }

@@ -6,6 +6,5 @@ export default defineConfig({
     globalSetup: ['test/fuzz/report.ts'],
     // Fuzz shards are CPU-bound, so leave cores free for everything else.
     maxWorkers: 6,
-    minWorkers: 6,
   },
 });

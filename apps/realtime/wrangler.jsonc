@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cambio-realtime",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "CambioRoom" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CambioRoom"] }],
+  // Secrets GAME_TOKEN_SECRET and WEBHOOK_SECRET are set with `wrangler secret put`.
+  "vars": {
+    "ALLOWED_ORIGINS": "http://localhost:3000",
+    "WEB_API_URL": "",
+    "BOT_DELAY_SCALE": "1"
+  }
+}
