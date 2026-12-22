@@ -1,5 +1,5 @@
 import { env, exports } from 'cloudflare:workers';
-import type { C2S, S2C, SeatView } from '@cambio/engine';
+import type { S2C, SeatView } from '@cambio/engine';
 import { S2CSchema } from '@cambio/engine';
 import { SignJWT } from 'jose';
 
@@ -40,7 +40,6 @@ export async function createRoom(options: object = {}): Promise<string> {
 }
 
 type Of<T extends S2C['type']> = Extract<S2C, { type: T }>;
-type Unsent = C2S extends infer C ? (C extends C2S ? Omit<C, 'clientCmdId' | 'expectedSeq'> : never) : never;
 
 /** A minimal player: checks every message against the wire schema and queues it. */
 export class TestClient {
@@ -83,10 +82,10 @@ export class TestClient {
   }
 
   /** Sends a command, filling in the envelope. Returns its id. */
-  send(cmd: Unsent | object): string {
-    const clientCmdId = crypto.randomUUID();
-    this.raw(JSON.stringify({ clientCmdId, expectedSeq: this.view?.seq ?? 0, ...cmd }));
-    return clientCmdId;
+  send(cmd: object): string {
+    const full = { clientCmdId: crypto.randomUUID() as string, expectedSeq: this.view?.seq ?? 0, ...cmd };
+    this.raw(JSON.stringify(full));
+    return full.clientCmdId;
   }
 
   raw(text: string): void {
