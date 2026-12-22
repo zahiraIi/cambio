@@ -49,6 +49,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 - Right rank: the card goes to the discard pile. For an opponent's card, the snapper then gives one of their own cards into the emptied slot. All other play pauses until they do **(call)**.
 - Wrong rank: the snapper takes one face-down penalty card that nobody sees, in the lowest empty slot, up to slot 7. The attempted card stays hidden.
 - A stale or already-won `discardSeq` is `SNAP_REJECTED`: no penalty and no state change.
+- A snap names the card it aims at (`targetCardId`). If another card has moved into that slot, it is `SNAP_REJECTED` with no penalty **(call)**.
 - A seat holding 8 cards cannot snap **(call)**. This stops penalty-free guessing and guarantees the deck can always be replenished.
 - No snapping after Cambio is called.
 
@@ -84,6 +85,9 @@ Changes to the source protocol:
 - `DECLINE_ABILITY`, new. Skips any ability, including the King swap.
 - `SNAP_ATTEMPT` is checked against `discardSeq`, not `expectedSeq`, so a slower snapper gets `SNAP_REJECTED` rather than a stale-sequence error.
 - Other gameplay commands with the wrong `expectedSeq` get `STALE_SEQ`; the client retries from the new view.
+- `SNAP_ATTEMPT` gains `targetCardId`.
+- `STATE_PATCH` carries `events: MoveLogEntry[]` instead of one `event`, since one command can cause several.
+- `START_GAME` is accepted only from the lowest occupied seat **(call)**.
 - `TIMEOUT` is internal and is not in the client schema.
 
 Command deduplication belongs to the real-time project.
@@ -93,6 +97,7 @@ Command deduplication belongs to the real-time project.
 - `projectForSeat` builds a view from an allow-list; it never copies state and deletes fields.
 - It never exposes the seed, deck order, another seat's drawn deck card, or another seat's peeks.
 - The viewer sees a face-down card's value only during their own active peek. Moving or discarding the card ends the peek.
+- An ability peek lasts 5 seconds **(call)** and does not hold up the next turn. `projectForSeat` takes `nowMs` so an expired peek is never shown.
 - Knowledge is tracked per card, so `knownByViewer` follows a card the viewer has seen when it changes slots. It is cleared on reshuffle.
 - Card IDs are opaque, derived from the secret seed, and replaced on reshuffle. Otherwise a discarded card could be recognized later.
 - Events carry an audience. Public log entries never name a hidden card.
