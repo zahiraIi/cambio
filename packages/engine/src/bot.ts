@@ -1,7 +1,7 @@
 import { cardValue } from './deck.ts';
 import type { GameCommand, SeatView } from './protocol.ts';
 import type { CardFace, Difficulty, SlotRef } from './types.ts';
-import { MAX_SLOTS } from './types.ts';
+import { INIT_PEEK_COUNT, MAX_SLOTS } from './types.ts';
 
 /** Returns a number in [0, 1). */
 export type Rng = () => number;
@@ -75,6 +75,12 @@ export function decideTurn(view: SeatView, memory: BotMemory): BotAction | null 
     return view.give!.fromSeatId === view.viewerSeatId
       ? { type: 'GIVE_CARD', ownSlotIndex: worst.slotIndex }
       : null;
+  }
+  if (view.phase === 'INIT_PEEK') {
+    const { slots } = view.seats.find((seat) => seat.seatId === view.viewerSeatId)!;
+    const next = slots.findLast((slot) => slot && !slot.knownByViewer);
+    const picked = slots.filter((slot) => slot?.knownByViewer).length;
+    return next && picked < INIT_PEEK_COUNT ? { type: 'PEEK_INITIAL', slotIndex: next.slotIndex } : null;
   }
   if (view.turnSeatId !== view.viewerSeatId) return null;
   switch (view.phase) {

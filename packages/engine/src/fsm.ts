@@ -4,8 +4,8 @@ import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
 import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
 import { giveCard, snapAttempt } from './snap.ts';
 import { endTurn, enterPhase, passTurn } from './turns.ts';
-import type { Cosmetics, GameConfig, Phase, RoomState, Seat } from './types.ts';
-import { HAND_SIZE, INIT_PEEK_MS, INIT_PEEK_SLOTS, MAX_SEATS, MIN_SEATS } from './types.ts';
+import type { Card, Cosmetics, GameConfig, Phase, RoomState, Seat } from './types.ts';
+import { HAND_SIZE, INIT_LOOK_MS, INIT_PEEK_COUNT, MAX_SEATS, MIN_SEATS } from './types.ts';
 
 export interface CommandCtx {
   /** The authenticated sender, or null for the host's `TIMEOUT`. */
@@ -93,6 +93,8 @@ function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): Re
   }
   // Snaps race on `discardSeq`, so an unrelated move in between must not make them stale.
   if (cmd.type === 'SNAP_ATTEMPT') return SNAP_PHASES.includes(state.phase) ? null : 'WRONG_PHASE';
+  // Everyone picks at once, and no card can move meanwhile.
+  if (cmd.type === 'PEEK_INITIAL') return state.phase === 'INIT_PEEK' ? null : 'WRONG_PHASE';
   if (cmd.expectedSeq !== state.seq) return 'STALE_SEQ';
   if (cmd.type === 'START_GAME') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
   if (cmd.type === 'GIVE_CARD') return state.phase === 'GIVE' ? null : 'WRONG_PHASE';
@@ -108,6 +110,8 @@ function dispatch(
       return joinSeat(draft, cmd, ctx, events);
     case 'START_GAME':
       return startGame(draft, cmd, ctx, events);
+    case 'PEEK_INITIAL':
+      return peekInitial(draft, cmd.slotIndex, ctx.seatId!, ctx.nowMs, events);
     case 'DRAW_DECK':
       return drawDeck(draft, ctx.nowMs, events);
     case 'DRAW_DISCARD':
@@ -178,19 +182,33 @@ function startGame(
 
   log(draft, events, ctx.nowMs, { type: 'GAME_STARTED', seatId: ctx.seatId });
   enterPhase(draft, 'INIT_PEEK', ctx.nowMs);
-  for (const { seatId, slots } of draft.seats) {
-    for (const slotIndex of INIT_PEEK_SLOTS) {
-      const card = slots[slotIndex]!;
-      markKnown(card, seatId);
-      draft.peeks.push({
-        viewerSeatId: seatId, seatId, slotIndex, cardId: card.id, expiresAtMs: draft.deadlineMs!,
-      });
-      events.push({
-        audience: seatId,
-        peek: { seatId, slotIndex, card: { rank: card.rank, suit: card.suit }, durationMs: INIT_PEEK_MS },
-      });
-    }
-  }
+  return null;
+}
+
+/** Shows a player one of their own cards. Play begins soon after everyone has picked. */
+function peekInitial(
+  draft: RoomState, slotIndex: number, seatId: string, nowMs: number, events: EngineEvent[],
+): RejectReason | null {
+  const isKnownTo = (id: string) => (card: Card | null) => card!.knownBy.includes(id);
+  const { slots } = findSeat(draft, seatId)!;
+  const card = slots[slotIndex];
+  if (!card || isKnownTo(seatId)(card)) return 'INVALID_TARGET';
+  if (slots.filter(isKnownTo(seatId)).length >= INIT_PEEK_COUNT) return 'INVALID_TARGET';
+  markKnown(card, seatId);
+
+  const isEveryoneDone = draft.seats
+    .every((seat) => seat.slots.filter(isKnownTo(seat.seatId)).length >= INIT_PEEK_COUNT);
+  const lookUntilMs = nowMs + INIT_LOOK_MS;
+  draft.deadlineMs = isEveryoneDone ? lookUntilMs : Math.max(draft.deadlineMs!, lookUntilMs);
+  draft.peeks.push({ viewerSeatId: seatId, seatId, slotIndex, cardId: card.id, expiresAtMs: draft.deadlineMs });
+  // These cards all go face down together, when play begins.
+  for (const peek of draft.peeks) peek.expiresAtMs = draft.deadlineMs;
+
+  events.push({
+    audience: seatId,
+    peek: { seatId, slotIndex, card: { rank: card.rank, suit: card.suit }, durationMs: draft.deadlineMs - nowMs },
+  });
+  log(draft, events, nowMs, { type: 'PEEKED', seatId, target: { seatId, slotIndex } });
   return null;
 }
 

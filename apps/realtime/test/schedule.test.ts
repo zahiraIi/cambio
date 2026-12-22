@@ -3,13 +3,13 @@ import { applyCommand, createRoom } from '@cambio/engine';
 import { describe, expect, it } from 'vitest';
 import { botCommand, planBots } from '../src/bots.ts';
 import { newRecord, type RoomRecord } from '../src/record.ts';
-import { nextDue } from '../src/schedule.ts';
+import { DELAYS, nextDue } from '../src/schedule.ts';
 import { step } from './rooms.ts';
 
 const half = () => 0.5;
 
-/** One human, `me`, and three bots, with the human to draw. */
-function soloRecord(): RoomRecord {
+/** One human, `me`, and three bots, with the human to draw unless told otherwise. */
+function soloRecord(phase: 'INIT_PEEK' | 'DRAW' = 'DRAW'): RoomRecord {
   const join = applyCommand(createRoom('m'), { type: 'JOIN_SEAT', clientCmdId: '', expectedSeq: 0 }, {
     seatId: 'me', nowMs: 0, joiner: { displayName: 'Me', cosmetics: null },
   });
@@ -19,7 +19,7 @@ function soloRecord(): RoomRecord {
   });
   if (!start.ok) throw new Error(start.reason);
   const record = newRecord('ABCDEF', {}, 0);
-  record.state = step(start.nextState, null, { type: 'TIMEOUT' }, 10_000);
+  record.state = phase === 'INIT_PEEK' ? start.nextState : step(start.nextState, null, { type: 'TIMEOUT' }, 15_000);
   return record;
 }
 const humanTurn = (s: RoomState, now: number) =>
@@ -36,7 +36,7 @@ describe('nextDue', () => {
   it('picks the earliest', () => {
     const record = soloRecord();
     record.emptySinceMs = null;
-    expect(nextDue(record)).toEqual({ kind: 'TIMEOUT', atMs: 40_000 });
+    expect(nextDue(record)).toEqual({ kind: 'TIMEOUT', atMs: 45_000 });
     record.bots.turn = { seatId: 'bot-1', atMs: 12_000, key: 'k', cmd: null };
     expect(nextDue(record)).toEqual({ kind: 'BOT_TURN', atMs: 12_000 });
     record.bots.snap = { seatId: 'bot-2', atMs: 11_500, key: 'k', cmd: null };
@@ -62,6 +62,38 @@ describe('planBots', () => {
     expect(at(() => 0)).toMatchObject({ seatId: 'bot-1', atMs: 21_000 });
     expect(at(() => 0.999).atMs).toBeLessThanOrEqual(22_000);
     expect(at(half, 0).atMs).toBe(20_000);
+  });
+
+  it('has bots look at two cards each, one bot at a time', () => {
+    const record = soloRecord('INIT_PEEK');
+    const looks: string[] = [];
+    let nowMs = 0;
+    for (;;) {
+      planBots(record, nowMs, half, 1);
+      const plan = record.bots.turn;
+      if (!plan) break;
+      expect(plan.atMs - nowMs).toBeLessThan(600);
+      nowMs = plan.atMs;
+      looks.push(plan.seatId);
+      record.state = step(record.state, plan.seatId, botCommand(record, plan, nowMs)!, nowMs);
+    }
+    expect(looks).toEqual(['bot-1', 'bot-1', 'bot-2', 'bot-2', 'bot-3', 'bot-3']);
+    expect(record.state.phase).toBe('INIT_PEEK');
+  });
+
+  it('waits for the deal before looking', () => {
+    const record = soloRecord('INIT_PEEK');
+    record.log.push({ seq: record.state.seq, type: 'GAME_STARTED', atMs: 0, seatId: 'me' });
+    planBots(record, 0, half, 1);
+    expect(record.bots.turn!.atMs).toBe(DELAYS.watchMs.GAME_STARTED! + DELAYS.botLookMs);
+  });
+
+  it('gives people time to follow a swap', () => {
+    const record = soloRecord();
+    record.state = humanTurn(record.state, 20_000);
+    record.log.push({ seq: record.state.seq, type: 'BLIND_SWAPPED', atMs: 20_000, seatId: 'me' });
+    planBots(record, 20_000, () => 0, 1);
+    expect(record.bots.turn!.atMs).toBe(21_000 + DELAYS.watchMs.BLIND_SWAPPED!);
   });
 
   it("keeps a bot's delay when others act", () => {

@@ -86,6 +86,24 @@ describe('fog of war', () => {
     expect(checks).toBeGreaterThan(10_000);
   });
 
+  it.each([['9C', 'PEEK_OPP'], ['KC', 'BLACK_KING_PEEK']])(
+    'keeps a card hidden from its owner while someone else looks at it: %s', (power) => {
+      const s = after(power);
+      // The owner looked at it earlier, so has it memorised. That must not turn it face up again.
+      slot(s, 's1', 2)!.knownBy.push('s1');
+      const r = run(s, 's0', use('s1', 2));
+      expect(cardIn(projectForSeat(r.nextState, 's0', NOW), 's1', 2)).toMatchObject({ faceUp: true, card: face('3D') });
+      for (const other of ['s1', 's2']) {
+        const seen = cardIn(projectForSeat(r.nextState, other, NOW), 's1', 2);
+        expect(seen.faceUp).toBe(false);
+        expect(seen).not.toHaveProperty('card');
+        const events = eventsForSeat(r.events, other);
+        expect(events).toHaveLength(1);
+        expect(JSON.stringify(events)).not.toContain('rank');
+      }
+    },
+  );
+
   it('views are blind to hidden values', () => {
     const s = script(rig({ hands: HANDS }), ['s0', draw]);
     const swapped = structuredClone(s);

@@ -12,12 +12,15 @@ const count = (c: TestClient, type: string) => c.received.filter((m) => m.type =
 describe('joining and playing', () => {
   it('seats players and starts a match', async () => {
     const { clients } = await startedRoom('ana', 'ben');
+    for (const c of clients) for (const slotIndex of [0, 3]) c.send({ type: 'PEEK_INITIAL', slotIndex });
     for (const c of clients) {
+      await c.next('STATE_PATCH', (m) => m.view.seats.every((x) => x.seatId !== c.view.viewerSeatId
+        || x.slots.filter((slot) => slot?.card).length === 2));
       const mine = c.view.viewerSeatId;
       const faces = c.view.seats.flatMap((s) => s.slots.flatMap((slot) => (slot?.card ? [`${s.seatId}:${slot.slotIndex}`] : [])));
-      expect(faces).toEqual([`${mine}:2`, `${mine}:3`]);
+      expect(faces).toEqual([`${mine}:0`, `${mine}:3`]);
       const peeks = c.received.filter((m) => m.type === 'PEEK_REVEAL');
-      expect(peeks.map((p) => [p.seatId, p.slotIndex])).toEqual([[mine, 2], [mine, 3]]);
+      expect(peeks.map((p) => [p.seatId, p.slotIndex])).toEqual([[mine, 0], [mine, 3]]);
     }
     expect(clients[0]!.view.seats.map((s) => s.displayName)).toEqual(['ana', 'ben']);
   });

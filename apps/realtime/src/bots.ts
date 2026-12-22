@@ -29,15 +29,23 @@ export function botCommand(record: RoomRecord, plan: BotPlan, nowMs: number): Bo
 
 function planTurn(record: RoomRecord, seats: Seat[], nowMs: number, rng: Rng, scale: number): void {
   const { state, bots } = record;
-  const actor = seats.find(({ seatId }) => seatId === (state.give ? state.give.from : state.turnSeatId));
-  if (!actor || state.phase === 'INIT_PEEK') {
+  const isLooking = state.phase === 'INIT_PEEK';
+  const actor = isLooking
+    ? seats.find(({ seatId }) => decideTurn(projectForSeat(state, seatId, nowMs), {}))
+    : seats.find(({ seatId }) => seatId === (state.give ? state.give.from : state.turnSeatId));
+  if (!actor) {
     bots.turn = null;
     return;
   }
   // Other players' snaps change the state, but not this key, so they cannot delay a bot.
-  const key = [actor.seatId, state.turnCount, state.phase, state.ability?.kind].join(':');
+  const looks = state.peeks.filter((peek) => peek.viewerSeatId === actor.seatId).length;
+  const key = [actor.seatId, state.turnCount, state.phase, isLooking ? looks : state.ability?.kind].join(':');
   if (bots.turn?.key === key) return;
-  const thinkMs = DELAYS.botTurnMinMs + rng() * (DELAYS.botTurnMaxMs - DELAYS.botTurnMinMs);
+  const last = record.log.at(-1);
+  const watchMs = last?.seq === state.seq ? DELAYS.watchMs[last.type] ?? 0 : 0;
+  const thinkMs = isLooking
+    ? DELAYS.botLookMs + watchMs
+    : DELAYS.botTurnMinMs + rng() * (DELAYS.botTurnMaxMs - DELAYS.botTurnMinMs) + watchMs;
   bots.turn = { seatId: actor.seatId, atMs: Math.round(nowMs + thinkMs * scale), key, cmd: null };
 }
 

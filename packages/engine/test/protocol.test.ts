@@ -9,6 +9,7 @@ const commands = [
   { type: 'JOIN_SEAT', seatIndex: 5 },
   { type: 'START_GAME' },
   { type: 'START_GAME', botCount: 3, botDifficulty: 'tactical' },
+  { type: 'PEEK_INITIAL', slotIndex: 3 },
   { type: 'DRAW_DECK' },
   { type: 'DRAW_DISCARD' },
   { type: 'DISCARD_DRAWN' },

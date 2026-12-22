@@ -71,6 +71,7 @@ function junkMove(s: RoomState, rng: Rng): Move {
   const cmd = pick<object>([
     { type: 'JOIN_SEAT', seatIndex: Math.floor(rng() * 6) },
     { type: 'START_GAME', botCount: Math.floor(rng() * 6) },
+    { type: 'PEEK_INITIAL', slotIndex: slot() },
     { type: 'DRAW_DECK' }, { type: 'DRAW_DISCARD' }, { type: 'DISCARD_DRAWN' },
     { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: slot() },
     { type: 'USE_ABILITY_TARGET', targetSeatId: anySeat(), targetSlotIndex: slot(), ownSlotIndex: slot() },
@@ -113,10 +114,11 @@ export function fuzzMatch(seed: number, seats: number, tally: Tally): void {
         s = accept(s, r.nextState, tally);
       } else {
         nowMs += Math.floor(rng() * 2500);
-        if (s.phase === 'INIT_PEEK' || rng() < 0.03) nowMs = Math.max(nowMs, s.deadlineMs!);
+        if (rng() < 0.03) nowMs = Math.max(nowMs, s.deadlineMs!);
         const move = nowMs >= s.deadlineMs!
           ? TIMEOUT
           : (rng() < 0.8 && bots?.next(s, nowMs)) || randomMove(s, rng, { cambioFrom: 40, snapChance: 0.12 });
+        if (move === TIMEOUT) nowMs = Math.max(nowMs, s.deadlineMs!);
         const r = apply(s, move, nowMs);
         if (!r.ok) throw new Error(`legal move ${JSON.stringify(move)} rejected: ${r.reason}`);
         for (const e of r.events) {

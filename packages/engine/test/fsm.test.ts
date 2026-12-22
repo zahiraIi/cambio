@@ -71,7 +71,7 @@ describe('lobby', () => {
 });
 
 describe('deal', () => {
-  it('deals four each and shows slots 2 and 3 to their owner', () => {
+  it('deals four each, all face down', () => {
     const r = begin(lobby(3));
     const s = r.nextState;
     expect(s.phase).toBe('INIT_PEEK');
@@ -79,22 +79,69 @@ describe('deal', () => {
     expect(s.discard).toHaveLength(1);
     expect(s.snapWindow).toBeNull();
     expect(s.seedHash).toBe(hashSeed(SEED));
-    expect(s.deadlineMs).toBe(NOW + 10_000);
+    expect(s.deadlineMs).toBe(NOW + 15_000);
     expectFullDeck(s);
-    for (const seat of s.seats) {
-      const mine = s.peeks.filter((p) => p.viewerSeatId === seat.seatId);
-      expect(mine.map((p) => [p.seatId, p.slotIndex])).toEqual([[seat.seatId, 2], [seat.seatId, 3]]);
-      expect(seat.slots.map((c) => c!.knownBy)).toEqual([[], [], [seat.seatId], [seat.seatId]]);
-    }
-    expect(peeks(r)).toHaveLength(6);
-    expect(peeks(r).every((p) => p.audience === p.seatId && p.durationMs === 10_000)).toBe(true);
+    expect(s.peeks).toEqual([]);
+    expect(peeks(r)).toEqual([]);
+    expect(s.seats.flatMap((x) => x.slots.flatMap((c) => c!.knownBy))).toEqual([]);
   });
 
   it('begins turns after the peek', () => {
     const s = begin(lobby(2)).nextState;
     rejects(s, 's0', draw, 'WRONG_PHASE');
-    const next = run(s, null, timeout, NOW + 10_000).nextState;
-    expect(next).toMatchObject({ phase: 'DRAW', turnSeatId: 's0', peeks: [], deadlineMs: NOW + 40_000 });
+    const next = run(s, null, timeout, NOW + 15_000).nextState;
+    expect(next).toMatchObject({ phase: 'DRAW', turnSeatId: 's0', peeks: [], deadlineMs: NOW + 45_000 });
+  });
+});
+
+describe('picking two cards to look at', () => {
+  const pick = (slotIndex: number) => ({ type: 'PEEK_INITIAL', slotIndex });
+  const dealt = (n = 2) => begin(lobby(n)).nextState;
+
+  it('shows a picked card to its owner alone', () => {
+    const r = run(dealt(), 's1', pick(0), NOW + 1000);
+    const card = slot(r.nextState, 's1', 0)!;
+    expect(peeks(r)).toEqual([{
+      audience: 's1', seatId: 's1', slotIndex: 0, card: { rank: card.rank, suit: card.suit }, durationMs: 14_000,
+    }]);
+    expect(entries(r)).toEqual([{
+      seq: r.nextState.seq, atMs: NOW + 1000, type: 'PEEKED', seatId: 's1', target: { seatId: 's1', slotIndex: 0 },
+    }]);
+    expect(card.knownBy).toEqual(['s1']);
+  });
+
+  it('allows any two, once each', () => {
+    const one = run(dealt(), 's0', pick(1)).nextState;
+    rejects(one, 's0', pick(1), 'INVALID_TARGET');
+    rejects(one, 's0', pick(7), 'INVALID_TARGET');
+    const two = run(one, 's0', pick(2)).nextState;
+    expect(two.peeks.map((p) => p.slotIndex)).toEqual([1, 2]);
+    rejects(two, 's0', pick(3), 'INVALID_TARGET');
+  });
+
+  it('accepts a pick made just after someone else’s', () => {
+    const s = dealt();
+    const other = run(s, 's1', pick(0)).nextState;
+    expect(run(other, 's0', { ...pick(0), expectedSeq: s.seq }).nextState.peeks).toHaveLength(2);
+  });
+
+  it('starts soon after everyone has picked', () => {
+    let s = dealt();
+    for (const [i, seat] of ['s0', 's1', 's0'].entries()) s = run(s, seat, pick(i), NOW + 1000).nextState;
+    expect(s.deadlineMs).toBe(NOW + 15_000);
+    s = run(s, 's1', pick(3), NOW + 2000).nextState;
+    expect(s.deadlineMs).toBe(NOW + 6000);
+    expect(s.peeks.map((p) => p.expiresAtMs)).toEqual([NOW + 6000, NOW + 6000, NOW + 6000, NOW + 6000]);
+    expect(run(s, null, timeout, NOW + 6000).nextState).toMatchObject({ phase: 'DRAW', peeks: [] });
+  });
+
+  it('leaves time to look at a late pick', () => {
+    const s = run(dealt(), 's0', pick(0), NOW + 14_500).nextState;
+    expect(s.deadlineMs).toBe(NOW + 18_500);
+  });
+
+  it('is only for the start', () => {
+    rejects(rig({ hands: [plain('H'), plain('D')] }), 's0', pick(0), 'WRONG_PHASE');
   });
 });
 
@@ -240,7 +287,7 @@ describe('timeouts', () => {
 
 it('never mutates input', () => {
   let s = deepFreeze(begin(lobby(2)).nextState);
-  s = deepFreeze(run(s, null, timeout, NOW + 10_000).nextState);
+  s = deepFreeze(run(s, null, timeout, NOW + 15_000).nextState);
   for (let i = 0; i < 80; i++) {
     s = deepFreeze(run(s, s.turnSeatId, draw).nextState);
     const cmd = i % 2 ? toss : { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: i % 4 };

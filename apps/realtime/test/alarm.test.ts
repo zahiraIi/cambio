@@ -18,6 +18,22 @@ async function soloRoom(): Promise<{ code: string; me: TestClient }> {
   return { code, me: me! };
 }
 
+/** Two people and no bots, just dealt. */
+async function dealtRoom(): Promise<{ code: string; ana: TestClient }> {
+  const { code, clients: [ana] } = await seatedRoomAt(START, 'ana', 'ben');
+  ana!.send({ type: 'START_GAME' });
+  await ana!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
+  return { code, ana: ana! };
+}
+
+/** Lets the bots look at their cards and play begin. Returns the time. */
+async function beginPlay(code: string): Promise<number> {
+  for (;;) {
+    const nowMs = await advance(code);
+    if ((await readState(code)).phase === 'DRAW') return nowMs;
+  }
+}
+
 /** Keeps a client inside the server's 20 messages a second. */
 const sentAt = new WeakMap<TestClient, number[]>();
 async function pace(c: TestClient): Promise<void> {
@@ -56,38 +72,36 @@ describe('the alarm', () => {
     const { code, clients: [ana, ben] } = await seatedRoomAt(START, 'ana', 'ben');
     ana!.send({ type: 'START_GAME' });
     await ben!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
-    expect(await alarmTime(code)).toBe(START + 10_000);
+    expect(await alarmTime(code)).toBe(START + 15_000);
     await advance(code);
     await ben!.next('STATE_PATCH', (m) => m.view.phase === 'DRAW');
     await advance(code);
     const patch = await ben!.next('STATE_PATCH');
-    expect(patch.view).toMatchObject({ phase: 'DRAW', turnSeatId: ben!.view.viewerSeatId, deadlineMs: START + 70_000 });
+    expect(patch.view).toMatchObject({ phase: 'DRAW', turnSeatId: ben!.view.viewerSeatId, deadlineMs: START + 75_000 });
     expect(patch.events.map((e) => [e.type, e.timedOut])).toEqual([['DREW_DECK', true], ['DISCARDED', true]]);
   });
 
   it('ignores an early alarm', async () => {
-    const { code } = await soloRoom();
-    await setClock(code, START + 9_999);
+    const { code } = await dealtRoom();
+    await setClock(code, START + 14_999);
     await runDurableObjectAlarm(stubFor(code));
     expect((await readState(code)).phase).toBe('INIT_PEEK');
-    expect(await alarmTime(code)).toBe(START + 10_000);
+    expect(await alarmTime(code)).toBe(START + 15_000);
   });
 
   it('catches up after a late alarm', async () => {
-    const { code, clients: [ana] } = await seatedRoomAt(START, 'ana', 'ben');
-    ana!.send({ type: 'START_GAME' });
-    await ana!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
+    const { code } = await dealtRoom();
     await advance(code, 95_000);
     const { state, log } = await readRecord(code);
-    // The peek ends at 10 s and turns time out at 40, 70 and 100 s. It is now 105 s.
+    // The peek ends at 15 s and turns time out at 45, 75 and 105 s. It is now 110 s.
     expect(state.turnCount).toBe(3);
-    expect(log.filter((e) => e.type === 'DISCARDED').map((e) => e.atMs - START)).toEqual([40_000, 70_000, 100_000]);
-    expect(await alarmTime(code)).toBe(START + 130_000);
+    expect(log.filter((e) => e.type === 'DISCARDED').map((e) => e.atMs - START)).toEqual([45_000, 75_000, 105_000]);
+    expect(await alarmTime(code)).toBe(START + 135_000);
   });
 
   it('survives a restart mid-bot-turn', async () => {
     const { code, me } = await soloRoom();
-    let nowMs = await advance(code);
+    let nowMs = await beginPlay(code);
     await me.next('STATE_PATCH', (m) => m.view.phase === 'DRAW');
     me.send({ type: 'DRAW_DECK' });
     await me.next('STATE_PATCH', (m) => m.view.phase === 'DECIDE');
@@ -103,7 +117,7 @@ describe('the alarm', () => {
   });
 
   it('tries again after a failed save', async () => {
-    const { code } = await soloRoom();
+    const { code } = await dealtRoom();
     await inside(code, (room) => {
       const save = room.store.save;
       room.store.save = () => {
@@ -113,14 +127,14 @@ describe('the alarm', () => {
     });
     await advance(code);
     expect((await readState(code)).phase).toBe('INIT_PEEK');
-    expect(await alarmTime(code)).toBe(START + 40_000);
+    expect(await alarmTime(code)).toBe(START + 45_000);
     await advance(code);
     expect((await readState(code)).phase).not.toBe('INIT_PEEK');
   });
 
   it('recovers when neither the match nor the alarm can be saved', async () => {
-    const { code, me } = await soloRoom();
-    await setClock(code, START + 10_000);
+    const { code, ana } = await dealtRoom();
+    await setClock(code, START + 15_000);
     const failure = await inside(code, async (room, ctx) => {
       const { save } = room.store;
       const { setAlarm } = ctx.storage;
@@ -135,14 +149,14 @@ describe('the alarm', () => {
     });
     expect(failure).toBe('SQLITE_FULL');
     expect(await alarmTime(code)).toBeNull();
-    me.raw(JSON.stringify({ type: 'PING', clientTs: 1 }));
-    await me.next('PONG');
-    expect(await alarmTime(code)).toBe(START + 10_000);
+    ana.raw(JSON.stringify({ type: 'PING', clientTs: 1 }));
+    await ana.next('PONG');
+    expect(await alarmTime(code)).toBe(START + 15_000);
   });
 
   it('drops a bot move the engine refuses', async () => {
     const { code } = await soloRoom();
-    await advance(code);
+    await beginPlay(code);
     await inside(code, (room) => {
       room.record!.bots.snap = {
         seatId: 'bot-1', atMs: START, key: 'stale',

@@ -30,8 +30,9 @@ function playMatch(seed: number, difficulties: Difficulty[]): RoomState {
   for (let i = 0; s.phase !== 'SHOWDOWN'; i++) {
     if (i > 5000) throw new Error(`match ${seed} did not finish`);
     nowMs += 1000;
-    if (s.phase === 'INIT_PEEK') nowMs = s.deadlineMs!;
-    const move = s.phase === 'INIT_PEEK' ? TIMEOUT : bots.next(s, nowMs);
+    const picked = s.phase === 'INIT_PEEK' && s.peeks.length === s.seats.length * 2;
+    if (picked) nowMs = s.deadlineMs!;
+    const move = picked ? TIMEOUT : bots.next(s, nowMs);
     if (!move) throw new Error(`match ${seed}: no bot will act in ${s.phase}`);
     s = mustApply(s, move, nowMs);
     bots.observe(s, nowMs);
@@ -55,6 +56,13 @@ describe('bot memory', () => {
 });
 
 describe('bot turns', () => {
+  it('picks two cards to look at, then waits', () => {
+    let s = startMatch({ seed: 1, seats: 2 });
+    for (let i = 0; i < 2; i++) s = mustApply(s, { seat: 's1', cmd: turn(s, 's1', {})! }, 0);
+    expect(s.peeks.filter((p) => p.viewerSeatId === 's1')).toHaveLength(2);
+    expect(turn(s, 's1', {})).toBeNull();
+  });
+
   const hands = [['AH', '9H', '3H', '4H'], ['AD', 'JD', '3D', '4D']];
 
   it('calls Cambio when low', () => {

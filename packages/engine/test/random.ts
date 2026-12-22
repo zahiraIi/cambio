@@ -58,7 +58,14 @@ export const occupied = (seat: Seat): number[] =>
 export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snapChance: number }): Move {
   const own = (id: string) => pick(occupied(s.seats.find((x) => x.seatId === id)!), rng);
   const turn = s.turnSeatId!;
-  if (s.phase === 'INIT_PEEK') return TIMEOUT;
+  if (s.phase === 'INIT_PEEK') {
+    const picks = s.seats.flatMap(({ seatId, slots }) => (slots.filter((c) => c!.knownBy.length > 0).length < 2
+      ? slots.flatMap((c, slotIndex) => (c!.knownBy.length > 0 ? [] : [{ seatId, slotIndex }]))
+      : []));
+    if (picks.length === 0 || rng() < 0.05) return TIMEOUT;
+    const { seatId, slotIndex } = pick(picks, rng);
+    return { seat: seatId, cmd: { type: 'PEEK_INITIAL', slotIndex } };
+  }
   if (s.phase === 'GIVE') {
     return { seat: s.give!.from, cmd: { type: 'GIVE_CARD', ownSlotIndex: own(s.give!.from) } };
   }

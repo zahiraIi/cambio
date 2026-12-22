@@ -72,6 +72,11 @@ function chooseMove(view) {
     const own = view.seats.find((seat) => seat.seatId === view.viewerSeatId);
     return { type: 'GIVE_CARD', ownSlotIndex: own.slots.findIndex((slot) => slot) };
   }
+  if (view.phase === 'INIT_PEEK') {
+    const own = view.seats.find((seat) => seat.seatId === view.viewerSeatId);
+    const seen = own.slots.filter((slot) => slot.knownByViewer).length;
+    return seen < 2 ? { type: 'PEEK_INITIAL', slotIndex: seen } : null;
+  }
   if (view.turnSeatId !== view.viewerSeatId) return null;
   if (view.phase === 'DRAW') {
     return { type: !view.cambio && view.turnCount >= CAMBIO_AFTER_TURNS ? 'CALL_CAMBIO' : 'DRAW_DECK' };

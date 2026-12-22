@@ -103,6 +103,7 @@ export const C2SSchema = z.discriminatedUnion('type', [
     botCount: z.int().min(0).max(MAX_SEATS - 1).optional(),
     botDifficulty: z.enum(['casual', 'tactical']).optional(),
   }),
+  command('PEEK_INITIAL', { slotIndex }),
   command('DRAW_DECK', {}),
   command('DRAW_DISCARD', {}),
   command('DISCARD_DRAWN', { useAbility: z.boolean().optional() }),

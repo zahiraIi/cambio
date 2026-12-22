@@ -89,9 +89,12 @@ export const MIN_SEATS = 2;
 export const MAX_SEATS = 6;
 export const HAND_SIZE = 4;
 export const MAX_SLOTS = 8;
-export const INIT_PEEK_SLOTS: readonly number[] = [2, 3];
+/** How many of their own cards each player may look at before play begins. */
+export const INIT_PEEK_COUNT = 2;
 
-export const INIT_PEEK_MS = 10_000;
+export const INIT_PEEK_MS = 15_000;
+/** The least time a card picked at the start stays up. */
+export const INIT_LOOK_MS = 4_000;
 export const DRAW_MS = 30_000;
 export const DECIDE_MS = 30_000;
 export const ABILITY_MS = 15_000;

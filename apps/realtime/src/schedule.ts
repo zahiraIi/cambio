@@ -1,3 +1,4 @@
+import type { LogType } from '@cambio/engine';
 import type { RoomRecord } from './record.ts';
 
 const SECOND = 1000;
@@ -7,6 +8,14 @@ const HOUR = 60 * MINUTE;
 export const DELAYS = {
   botTurnMinMs: 1 * SECOND,
   botTurnMaxMs: 2 * SECOND,
+  /** Between the cards bots look at before play begins. */
+  botLookMs: 0.4 * SECOND,
+  /** Added to the next bot's turn, so people can follow what just happened. */
+  watchMs: {
+    GAME_STARTED: 2 * SECOND,
+    BLIND_SWAPPED: 1.5 * SECOND, KING_SWAPPED: 1.5 * SECOND, SNAPPED: 1 * SECOND, SNAP_FAILED: 1 * SECOND,
+    GAVE_CARD: 0.8 * SECOND, PEEKED: 0.8 * SECOND,
+  } as Partial<Record<LogType, number>>,
   /** Gives people the first chance to snap. */
   botSnapMs: 1.5 * SECOND,
   /** How long a lobby holds a disconnected player's seat. */
