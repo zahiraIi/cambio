@@ -1,0 +1,657 @@
+import type { CardFace, MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
+import {
+  armOrigin, drawnPlace, type Layout, type Place, type Point, slotPlace,
+} from './layout.ts';
+import { type Click, isRed, nameOf, suitSign, type Target } from './rules.ts';
+
+type Face = CardFace | null;
+interface CardNode {
+  id: string;
+  root: HTMLElement;
+  tilt: HTMLElement;
+  flip: HTMLElement;
+  front: HTMLElement;
+  shadow: HTMLElement;
+  place: Place;
+  face: Face;
+}
+interface Goal { isSeen?: boolean; id: string; place: Place; face: Face; target: Target | null; label: string }
+interface Motion {
+  duration: number;
+  delay: number;
+  /** Height of the arc. */
+  lift: number;
+  /** How far the path bows sideways. */
+  bend: number;
+  ease: (t: number) => number;
+}
+
+const GLIDE: Motion = { duration: 460, delay: 0, lift: 70, bend: 0, ease: easeInOut };
+const CROSS_MS = 1250;
+const REACH_MS = 260;
+const SLAP_MS = 300;
+const MARK_MS = 4500;
+const SAMPLES = 14;
+/** Cards kept under the top of the discard pile. */
+const PILE_DEPTH = 6;
+const ARM_COLOURS = ['#f2b441', '#5b8def', '#e2604f', '#46b38a', '#a879e6', '#e58a3c'];
+export const seatColour = (seatIndex: number): string => ARM_COLOURS[seatIndex % ARM_COLOURS.length]!;
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
+}
+/** Speeds up all the way, so a card lands with a slap. */
+const slam = (t: number) => t ** 2.4;
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/**
+ * The cards. Each is one element for as long as it is in play, found by `cardId`, so it always
+ * travels from wherever it is now. New state applies at once: motion only shows how it came about.
+ */
+export class Scene {
+  isReduced = false;
+  onPress: (target: Target) => void = () => {};
+  private readonly plane: HTMLElement;
+  private readonly trails: SVGSVGElement;
+  private readonly deck: HTMLElement;
+  private readonly cards = new Map<string, CardNode>();
+  private readonly targets = new Map<HTMLElement, Target>();
+  private readonly bases = new Map<string, HTMLElement>();
+  private readonly timers = new Set<ReturnType<typeof setTimeout>>();
+  private pile: string[] = [];
+  private layout: Layout;
+  private view: SeatView | null = null;
+
+  constructor(plane: HTMLElement, layout: Layout) {
+    this.plane = plane;
+    this.layout = layout;
+    this.trails = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.trails.setAttribute('class', 'trails');
+    this.deck = make('div', 'deck');
+    for (let i = 0; i < 6; i++) {
+      const sheet = make('div', 'sheet back');
+      sheet.style.translate = `0 0 ${i * 4}px`;
+      this.deck.append(sheet);
+    }
+    plane.replaceChildren(this.trails, this.deck);
+    plane.addEventListener('pointerdown', this.handlePointer);
+    plane.addEventListener('keydown', this.handleKey);
+    this.placeDeck();
+  }
+
+  destroy(): void {
+    this.plane.removeEventListener('pointerdown', this.handlePointer);
+    this.plane.removeEventListener('keydown', this.handleKey);
+    this.timers.forEach(clearTimeout);
+    this.plane.replaceChildren();
+  }
+
+  setLayout(layout: Layout): void {
+    if (layout === this.layout) return;
+    this.layout = layout;
+    this.placeDeck();
+    this.bases.forEach((base) => base.remove());
+    this.bases.clear();
+  }
+
+  /** `isShown` says whether a peeked card is still up. The server does not announce when one ends. */
+  update(view: SeatView, events: MoveLogEntry[], isShown: (cardId: string) => boolean): void {
+    if (this.view && this.view.matchId !== view.matchId) this.clear();
+    const isFirst = this.view === null;
+    this.view = view;
+    if (events.some((event) => event.type === 'RESHUFFLED')) this.sweepPile(view.discardTop?.cardId);
+
+    const goals = this.goals(view, isShown);
+    this.drawBases(view);
+    this.deck.style.visibility = view.phase === 'LOBBY' ? 'hidden' : 'visible';
+    this.deck.style.scale = `1 1 ${Math.max(0.1, view.deckCount / 40)}`;
+
+    const effects = this.effects(view, events);
+    this.targets.clear();
+    this.targets.set(this.deck, { kind: 'deck' });
+    for (const goal of goals) {
+      let card = this.cards.get(goal.id);
+      if (!card) {
+        // Something new to us was drawn from the deck, unless we have just arrived.
+        const isDealt = !isFirst && events.length > 0 && goal.target?.kind !== 'discard';
+        const isTurnedOver = events.some((e) => ['DISCARDED', 'GAME_STARTED'].includes(e.type));
+        card = this.add(goal, isDealt || (!isFirst && isTurnedOver) ? this.deckTop() : goal.place);
+      }
+      if (goal.target) this.targets.set(card.root, goal.target);
+      card.root.setAttribute('aria-label', goal.isSeen && !goal.face ? `${goal.label}, seen` : goal.label);
+      card.root.classList.toggle('seen', goal.isSeen === true);
+      this.move(card, goal.place, goal.face, effects.get(goal.id) ?? GLIDE);
+    }
+    const kept = new Set(goals.map((goal) => goal.id));
+    for (const [id, card] of this.cards) if (!kept.has(id)) this.remove(card);
+    for (const event of events) this.flourish(view, event);
+  }
+
+  /** Marks what can be clicked, and what the player is being asked to click. */
+  setClicks(clickFor: (target: Target) => Click | null, chosen: SlotRef | null): void {
+    for (const [node, target] of this.targets) {
+      const click = clickFor(target);
+      const isPrompted = click?.kind === 'choose' || (click?.kind === 'move' && click.isPrompted);
+      node.classList.toggle('live', click !== null);
+      node.classList.toggle('prompted', isPrompted);
+      node.classList.toggle('chosen', target.kind === 'slot' && chosen !== null
+        && target.seatId === chosen.seatId && target.slotIndex === chosen.slotIndex);
+      if (click) {
+        node.setAttribute('role', 'button');
+        node.tabIndex = 0;
+      } else {
+        node.removeAttribute('role');
+        node.removeAttribute('tabindex');
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------- goals
+
+  private order(view: SeatView, seatId: string): number {
+    const index = (id: string) => view.seats.findIndex((seat) => seat.seatId === id);
+    return (index(seatId) - index(view.viewerSeatId) + view.seats.length) % view.seats.length;
+  }
+
+  private slot(view: SeatView, ref: SlotRef): Place {
+    const { slots } = view.seats.find((seat) => seat.seatId === ref.seatId)!;
+    return slotPlace(
+      this.layout, this.order(view, ref.seatId), view.seats.length, ref.slotIndex, Math.max(slots.length, ref.slotIndex + 1),
+    );
+  }
+
+  private goals(view: SeatView, isShown: (cardId: string) => boolean): Goal[] {
+    const goals: Goal[] = [];
+    for (const seat of view.seats) {
+      const isMine = seat.seatId === view.viewerSeatId;
+      for (const slot of seat.slots) {
+        if (!slot) continue;
+        const ref = { seatId: seat.seatId, slotIndex: slot.slotIndex };
+        const isUp = slot.faceUp && (view.phase === 'SHOWDOWN' || isShown(slot.cardId));
+        const place = this.slot(view, ref);
+        // A card you are looking at comes up to meet you.
+        if (isUp && view.phase !== 'SHOWDOWN') {
+          Object.assign(place, isMine
+            ? { z: place.z + 34, y: place.y - 14, tilt: -30 }
+            : { z: 110, scale: place.scale * 1.55, tilt: -32 });
+        }
+        const owner = isMine ? 'Your' : `${seat.displayName}’s`;
+        goals.push({
+          isSeen: slot.knownByViewer, id: slot.cardId, place, face: isUp ? slot.card! : null, target: { kind: 'slot', ...ref },
+          label: `${owner} card ${slot.slotIndex + 1}, ${isUp ? spoken(slot.card!) : 'face down'}`,
+        });
+      }
+    }
+    if (view.drawn) {
+      const { cardId, seatId, card } = view.drawn;
+      goals.push({
+        id: cardId, face: card ?? null, target: null, place: drawnPlace(this.layout, this.order(view, seatId), view.seats.length),
+        label: `${nameOf(view, seatId)} drew ${card ? spoken(card) : 'a card'}`,
+      });
+    }
+    goals.push(...this.pileGoals(view));
+    return goals;
+  }
+
+  private pileGoals(view: SeatView): Goal[] {
+    const top = view.discardTop;
+    if (!top) {
+      this.pile = [];
+      return [];
+    }
+    const at = this.pile.indexOf(top.cardId);
+    this.pile = at >= 0 ? this.pile.slice(0, at + 1) : [...this.pile, top.cardId].slice(-PILE_DEPTH);
+    // Cards that have gone back into play are no longer in the pile.
+    const elsewhere = new Set(view.seats.flatMap((seat) => seat.slots.map((slot) => slot?.cardId)));
+    this.pile = this.pile.filter((id) => !elsewhere.has(id) && id !== view.drawn?.cardId);
+    return this.pile.map((id, i) => {
+      const isTop = id === top.cardId;
+      const jitter = scatter(id);
+      return {
+        id,
+        face: isTop ? top : this.cards.get(id)?.face ?? null,
+        target: isTop ? { kind: 'discard' } : null,
+        label: isTop ? `Discard pile, ${spoken(top)}` : '',
+        place: {
+          x: this.layout.discard.x + jitter.x, y: this.layout.discard.y + jitter.y, z: 2 + i * 2.5,
+          turn: jitter.turn, scale: 1, tilt: 0,
+        },
+      };
+    });
+  }
+
+  // ----------------------------------------------------------------- motions
+
+  /** How each card named by an event should travel. */
+  private effects(view: SeatView, events: MoveLogEntry[]): Map<string, Motion> {
+    const effects = new Map<string, Motion>();
+    const cardAt = (ref: SlotRef) => view.seats.find((s) => s.seatId === ref.seatId)?.slots[ref.slotIndex]?.cardId;
+    for (const event of events) {
+      const { target } = event;
+      switch (event.type) {
+        case 'GAME_STARTED':
+          view.seats.forEach((seat, i) => seat.slots.forEach((slot, round) => {
+            effects.set(slot!.cardId, { ...GLIDE, duration: 420, lift: 60, delay: (round * view.seats.length + i) * 75 });
+          }));
+          if (view.discardTop) effects.set(view.discardTop.cardId, { ...GLIDE, delay: view.seats.length * 4 * 75 + 150 });
+          break;
+        case 'BLIND_SWAPPED':
+        case 'KING_SWAPPED': {
+          const cross: Motion = { duration: CROSS_MS, delay: 180, lift: 95, bend: 85, ease: easeInOut };
+          const own = { seatId: event.seatId!, slotIndex: event.ownSlotIndex! };
+          for (const ref of [own, target!]) if (cardAt(ref)) effects.set(cardAt(ref)!, cross);
+          break;
+        }
+        case 'GAVE_CARD':
+          if (cardAt(target!)) effects.set(cardAt(target!)!, { duration: 800, delay: 80, lift: 90, bend: 50, ease: easeInOut });
+          break;
+        case 'SNAPPED':
+          if (view.discardTop) {
+            effects.set(view.discardTop.cardId, { duration: SLAP_MS, delay: REACH_MS, lift: 85, bend: 0, ease: slam });
+          }
+          break;
+        case 'SNAP_FAILED': {
+          const penalty = cardAt({ seatId: event.seatId!, slotIndex: event.ownSlotIndex! });
+          if (penalty) effects.set(penalty, { ...GLIDE, duration: 620, delay: 620, lift: 110 });
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    return effects;
+  }
+
+  /** Everything around the cards themselves: hands, trails, marks and shakes. */
+  private flourish(view: SeatView, event: MoveLogEntry): void {
+    const { seatId, target } = event;
+    if (!seatId) return;
+    const cardAt = (ref: SlotRef) => {
+      const slot = view.seats.find((s) => s.seatId === ref.seatId)?.slots[ref.slotIndex];
+      return slot ? this.cards.get(slot.cardId) : undefined;
+    };
+    switch (event.type) {
+      case 'SNAPPED': {
+        this.sweepArm(view, seatId, this.slot(view, target!), { ...this.layout.discard, z: 14 });
+        this.after(REACH_MS + SLAP_MS, () => this.shake());
+        break;
+      }
+      case 'SNAP_FAILED': {
+        const card = cardAt(target!);
+        this.sweepArm(view, seatId, this.slot(view, target!), null);
+        if (card) this.after(REACH_MS, () => this.refuse(card));
+        break;
+      }
+      case 'BLIND_SWAPPED':
+      case 'KING_SWAPPED': {
+        const own = { seatId, slotIndex: event.ownSlotIndex! };
+        const [from, to] = [this.slot(view, own), this.slot(view, target!)];
+        const colour = seatColour(view.seats.find((s) => s.seatId === seatId)!.seatIndex);
+        this.trail(from, to, 85, colour);
+        this.trail(to, from, 85, '#ffffff');
+        const pair = [cardAt(own), cardAt(target!)].filter((card) => card !== undefined);
+        for (const card of pair) this.mark(card.root, 'marked', MARK_MS);
+        if (target!.seatId === view.viewerSeatId || seatId === view.viewerSeatId) this.spotlight(pair);
+        break;
+      }
+      case 'GAVE_CARD': {
+        const card = cardAt(target!);
+        if (card) this.mark(card.root, 'marked', MARK_MS);
+        break;
+      }
+      case 'PEEKED':
+        if (seatId !== view.viewerSeatId) {
+          const card = cardAt(target!);
+          if (card) this.lean(view, card, seatId);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private move(card: CardNode, to: Place, face: Face, motion: Motion): void {
+    const from = this.current(card);
+    const isStill = Math.hypot(from.x - to.x, from.y - to.y, from.z - to.z) < 1
+      && Math.abs(from.scale - to.scale) < 0.01 && Math.abs(from.turn - to.turn) < 0.5;
+    const isSameGoal = JSON.stringify(card.place) === JSON.stringify(to);
+    if (!isSameGoal || (isStill && card.root.getAnimations().length === 0)) {
+      this.fly(card, from, to, motion, isStill);
+    }
+    this.turnOver(card, face, motion);
+  }
+
+  private fly(card: CardNode, from: Place, to: Place, motion: Motion, isStill: boolean): void {
+    for (const node of [card.root, card.tilt, card.shadow]) node.getAnimations().forEach((a) => a.cancel());
+    card.place = to;
+    rest(card, to);
+    if (isStill) return;
+    const { duration, delay } = this.isReduced ? { duration: 160, delay: 0 } : motion;
+    const [lift, bend] = this.isReduced ? [0, 0] : [motion.lift, motion.bend];
+    const timing: KeyframeAnimationOptions = { duration, delay, fill: 'backwards' };
+    const body: Keyframe[] = [];
+    const shadow: Keyframe[] = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const t = motion.ease(i / SAMPLES);
+      const at = along(from, to, bend, t);
+      const z = mix(from.z, to.z, t) + Math.sin(Math.PI * t) * lift;
+      body.push({
+        translate: `${at.x}px ${at.y}px ${z}px`, rotate: `${mix(from.turn, to.turn, t)}deg`,
+        scale: `${mix(from.scale, to.scale, t)}`,
+      });
+      shadow.push(shadowAt(z));
+    }
+    card.root.animate(body, timing);
+    card.shadow.animate(shadow, timing);
+    card.tilt.animate([{ rotate: `x ${from.tilt}deg` }, { rotate: `x ${to.tilt}deg` }], { ...timing, easing: 'ease-in-out' });
+  }
+
+  private turnOver(card: CardNode, face: Face, motion: Motion): void {
+    const wasUp = card.face !== null;
+    card.face = face;
+    if (face) paint(card.front, face);
+    if (wasUp === (face !== null)) return;
+    const angle = getComputedStyle(card.flip).rotate;
+    card.flip.getAnimations().forEach((a) => a.cancel());
+    const to = `y ${face ? 180 : 0}deg`;
+    card.flip.style.rotate = to;
+    const { duration, delay } = this.isReduced ? { duration: 120, delay: 0 } : motion;
+    card.flip.animate(
+      [{ rotate: angle === 'none' ? 'y 0deg' : angle }, { rotate: to }],
+      { duration: duration * 0.8, delay: delay + duration * 0.1, easing: 'ease-in-out', fill: 'backwards' },
+    );
+    // Do not leave a hidden card's face in the page.
+    if (!face) this.after(duration + delay, () => card.face === null && card.front.replaceChildren());
+  }
+
+  /** Where a card is at this instant, even in mid-air. */
+  private current(card: CardNode): Place {
+    if (card.root.getAnimations().length === 0) return card.place;
+    const style = getComputedStyle(card.root);
+    const [x = 0, y = 0, z = 0] = style.translate.split(' ').map(parseFloat);
+    return {
+      x, y, z, turn: parseFloat(style.rotate) || 0, scale: parseFloat(style.scale) || 1,
+      tilt: parseFloat(getComputedStyle(card.tilt).rotate.replace('x ', '')) || 0,
+    };
+  }
+
+  /** An arm reaches in, takes the card to the pile and pulls back. Without `to`, it only taps. */
+  private sweepArm(view: SeatView, seatId: string, card: Place, to: (Point & { z: number }) | null): void {
+    if (this.isReduced) return;
+    const order = this.order(view, seatId);
+    const origin = armOrigin(this.layout, order, view.seats.length);
+    const colour = seatColour(view.seats.find((seat) => seat.seatId === seatId)!.seatIndex);
+    const arm = make('div', 'arm');
+    arm.innerHTML = armPicture(colour);
+    const size = order === 0 ? 1.15 : 1;
+    // The viewer's own cards stand up towards them, so the hand must come over the top.
+    const grip = card.z + (order === 0 || card.tilt !== 0 ? 95 : 46);
+    const pose = (at: Point, z: number, offset: number, scale = 1): Keyframe => ({
+      offset,
+      translate: `${at.x}px ${at.y}px ${z}px`,
+      rotate: `${Math.atan2(at.x - origin.x, origin.y - at.y) * 180 / Math.PI}deg`,
+      scale: `${size * scale}`,
+    });
+    const hold = 170;
+    const back = 420;
+    const total = REACH_MS + (to ? SLAP_MS : 0) + hold + back;
+    const start = along(origin, card, 0, 0.1);
+    const frames: Keyframe[] = [{ ...pose(start, 130, 0), easing: 'cubic-bezier(.2,.8,.3,1)' }];
+    frames.push(pose(card, grip, REACH_MS / total, 1));
+    if (to) {
+      for (let i = 1; i <= 8; i++) {
+        const t = slam(i / 8);
+        const z = mix(grip, to.z + 14, t) + Math.sin(Math.PI * t) * 85;
+        frames.push(pose(along(card, to, 0, t), z, (REACH_MS + SLAP_MS * i / 8) / total, i === 8 ? 0.94 : 1));
+      }
+    }
+    const end = to ?? card;
+    frames.push({ ...pose(end, to ? to.z + 14 : grip, (total - back) / total), easing: 'cubic-bezier(.5,0,.8,.4)' });
+    frames.push(pose(start, 130, 1));
+    this.plane.append(arm);
+    arm.animate(frames, { duration: total, fill: 'both' }).finished.then(() => arm.remove(), () => arm.remove());
+  }
+
+  private trail(from: Point, to: Point, bend: number, colour: string): void {
+    if (this.isReduced) return;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const points = Array.from({ length: 25 }, (_, i) => along(from, to, bend, i / 24));
+    path.setAttribute('d', points.map(({ x, y }, i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(''));
+    path.setAttribute('pathLength', '1');
+    path.setAttribute('stroke', colour);
+    this.trails.append(path);
+    path.animate([
+      { strokeDashoffset: 1, opacity: 0.9 }, { strokeDashoffset: 0, opacity: 0.9, offset: 0.55 },
+      { strokeDashoffset: 0, opacity: 0 },
+    ], { duration: CROSS_MS + 1100, delay: 180, fill: 'both' }).finished.then(() => path.remove(), () => path.remove());
+  }
+
+  /** Someone else looks at a card: it tips up towards them, back towards you. */
+  private lean(view: SeatView, card: CardNode, seatId: string): void {
+    this.mark(card.root, 'watched', 1500);
+    if (this.isReduced) return;
+    const viewer = armOrigin(this.layout, this.order(view, seatId), view.seats.length);
+    const { place } = card;
+    const away = Math.hypot(viewer.x - place.x, viewer.y - place.y) || 1;
+    const up = {
+      translate: `${place.x + (viewer.x - place.x) / away * 26}px ${place.y + (viewer.y - place.y) / away * 26}px ${place.z + 62}px`,
+      rotate: `${place.turn + Math.sign(viewer.x - place.x) * 7}deg`,
+    };
+    const down = { translate: `${place.x}px ${place.y}px ${place.z}px`, rotate: `${place.turn}deg` };
+    card.root.animate(
+      [down, { ...up, offset: 0.22 }, { ...up, offset: 0.78 }, down], { duration: 1500, easing: 'ease-in-out' },
+    );
+  }
+
+  private refuse(card: CardNode): void {
+    this.mark(card.root, 'refused', 900);
+    if (this.isReduced) return;
+    card.tilt.animate(
+      [0, -9, 9, -7, 7, -3, 0].map((x) => ({ translate: `${x}px 0 0` })), { duration: 380 },
+    );
+  }
+
+  private shake(): void {
+    if (this.isReduced) return;
+    const frames = [[0, 0], [-5, 4], [4, -4], [-3, 2], [1, -1], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` }));
+    this.plane.animate(frames, { duration: 260 });
+    const ring = make('div', 'impact');
+    ring.style.translate = `${this.layout.discard.x}px ${this.layout.discard.y}px 1px`;
+    this.plane.append(ring);
+    ring.animate([{ scale: '0.6', opacity: 0.9 }, { scale: '2.1', opacity: 0 }], { duration: 480, easing: 'ease-out', fill: 'both' })
+      .finished.then(() => ring.remove(), () => ring.remove());
+  }
+
+  /** Darkens everything except these cards for a moment. */
+  private spotlight(cards: CardNode[]): void {
+    this.mark(this.plane, 'dimmed', CROSS_MS + 700);
+    for (const card of cards) this.mark(card.root, 'lit', CROSS_MS + 700);
+  }
+
+  private sweepPile(topId: string | undefined): void {
+    for (const id of this.pile) {
+      const card = this.cards.get(id);
+      if (!card || id === topId) continue;
+      this.cards.delete(id);
+      this.move(card, this.deckTop(), null, GLIDE);
+      this.after(GLIDE.duration, () => card.root.remove());
+    }
+    this.pile = this.pile.filter((id) => id === topId);
+  }
+
+  // ---------------------------------------------------------------- elements
+
+  private add(goal: Goal, start: Place): CardNode {
+    const root = make('div', 'card');
+    const shadow = make('div', 'shadow');
+    const tilt = make('div', 'tilt');
+    const flip = make('div', 'flip');
+    const front = make('div', 'side front');
+    const back = make('div', 'side back');
+    back.append(make('span', 'dot'));
+    flip.append(back, front);
+    tilt.append(flip);
+    root.append(shadow, tilt);
+    root.dataset.id = goal.id;
+    this.plane.append(root);
+    const card: CardNode = { id: goal.id, root, shadow, tilt, flip, front, place: start, face: null };
+    rest(card, start);
+    // A card already lying face up when we arrive should not flip.
+    if (start === goal.place && goal.face) {
+      card.face = goal.face;
+      paint(front, goal.face);
+      flip.style.rotate = 'y 180deg';
+    }
+    this.cards.set(goal.id, card);
+    return card;
+  }
+
+  private remove(card: CardNode): void {
+    this.cards.delete(card.id);
+    this.targets.delete(card.root);
+    card.root.remove();
+  }
+
+  private clear(): void {
+    for (const card of [...this.cards.values()]) this.remove(card);
+    this.bases.forEach((base) => base.remove());
+    this.bases.clear();
+    this.pile = [];
+  }
+
+  /** Marks where cards belong, so an empty place still reads as one. */
+  private drawBases(view: SeatView): void {
+    const wanted = new Set<string>();
+    for (const seat of view.seats) {
+      seat.slots.forEach((_, slotIndex) => {
+        const key = `${seat.seatId}:${slotIndex}`;
+        wanted.add(key);
+        let base = this.bases.get(key);
+        if (!base) {
+          base = make('div', 'base');
+          this.bases.set(key, base);
+          this.plane.prepend(base);
+        }
+        const { x, y, scale } = this.slot(view, { seatId: seat.seatId, slotIndex });
+        base.style.translate = `${x}px ${y}px 0.5px`;
+        base.style.scale = `${scale}`;
+      });
+    }
+    for (const [key, base] of this.bases) {
+      if (wanted.has(key)) continue;
+      base.remove();
+      this.bases.delete(key);
+    }
+  }
+
+  private deckTop(): Place {
+    return { ...this.layout.deck, z: 26, turn: 0, scale: 1, tilt: 0 };
+  }
+
+  private placeDeck(): void {
+    this.deck.style.translate = `${this.layout.deck.x}px ${this.layout.deck.y}px 1px`;
+    this.deck.setAttribute('aria-label', 'Deck');
+  }
+
+  private mark(node: HTMLElement, name: string, forMs: number): void {
+    node.classList.add(name);
+    this.after(forMs, () => node.classList.remove(name));
+  }
+
+  private after(ms: number, run: () => void): void {
+    const timer = setTimeout(() => {
+      this.timers.delete(timer);
+      run();
+    }, ms);
+    this.timers.add(timer);
+  }
+
+  private targetOf(event: Event): Target | null {
+    const node = (event.target as Element).closest<HTMLElement>('.card, .deck');
+    return node && node.classList.contains('live') ? this.targets.get(node) ?? null : null;
+  }
+
+  // On press rather than release: snaps are a race.
+  private readonly handlePointer = (event: PointerEvent): void => {
+    const target = event.button === 0 ? this.targetOf(event) : null;
+    if (target) this.onPress(target);
+  };
+
+  private readonly handleKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const target = this.targetOf(event);
+    if (!target) return;
+    event.preventDefault();
+    this.onPress(target);
+  };
+}
+
+function make(tag: string, className: string): HTMLElement {
+  const node = document.createElement(tag);
+  node.className = className;
+  return node;
+}
+
+/** A point on the way between two others, bowed to the left of travel so that swaps pass each other. */
+function along(from: Point, to: Point, bend: number, t: number): Point {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const length = Math.hypot(dx, dy) || 1;
+  const bow = Math.sin(Math.PI * t) * bend;
+  return { x: from.x + dx * t + dy / length * bow, y: from.y + dy * t - dx / length * bow };
+}
+
+function rest(card: CardNode, { x, y, z, turn, scale, tilt }: Place): void {
+  Object.assign(card.root.style, { translate: `${x}px ${y}px ${z}px`, rotate: `${turn}deg`, scale: `${scale}` });
+  card.tilt.style.rotate = `x ${tilt}deg`;
+  Object.assign(card.shadow.style, shadowAt(z));
+}
+
+/** Stays on the table while the card rises, drifting and softening with height. */
+const shadowAt = (z: number) => ({
+  translate: `${(z * 0.18).toFixed(1)}px ${(z * 0.3).toFixed(1)}px ${(1 - z).toFixed(1)}px`,
+  opacity: `${Math.max(0.16, 0.5 - z / 330).toFixed(2)}`,
+});
+
+function paint(front: HTMLElement, face: CardFace): void {
+  const key = face.rank + face.suit;
+  if (front.dataset.face === key && front.childElementCount > 0) return;
+  front.dataset.face = key;
+  front.className = `side front ${isRed(face) ? 'red' : 'black'}${face.rank === 'JOKER' ? ' joker' : ''}`;
+  const rank = make('b', 'rank');
+  rank.textContent = face.rank === 'JOKER' ? 'JOKER' : face.rank;
+  const small = make('span', 'pip');
+  small.textContent = suitSign(face);
+  const big = make('span', 'suit');
+  big.textContent = suitSign(face);
+  front.replaceChildren(rank, small, big);
+}
+
+const spoken = (card: CardFace): string => (card.rank === 'JOKER' ? 'joker'
+  : `${card.rank} of ${{ H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades', JOKER: '' }[card.suit]}`);
+
+/** A small, repeatable untidiness for each card on the pile. */
+function scatter(id: string): { x: number; y: number; turn: number } {
+  let hash = 7;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return { x: hash % 9 - 4, y: (hash >>> 4) % 9 - 4, turn: (hash >>> 8) % 25 - 12 };
+}
+
+/** Seen from above, fingers forward, with the palm at the origin. */
+const armPicture = (sleeve: string): string => `
+<svg viewBox="-90 -80 180 760" width="180" height="760" aria-hidden="true">
+  <path d="M-38 92 L38 92 L62 680 L-62 680 Z" fill="${sleeve}"/>
+  <path d="M16 92 L38 92 L62 680 L26 680 Z" fill="#000" opacity=".16"/>
+  <rect x="-43" y="78" width="86" height="30" rx="10" fill="#fff"/>
+  <rect x="-43" y="96" width="86" height="12" rx="6" fill="#000" opacity=".1"/>
+  <g fill="#e9b48a" stroke="#a86f48" stroke-width="2.5" stroke-linejoin="round">
+    <path d="M-26 86 C-30 60 -40 40 -38 14 L38 14 C40 40 30 60 26 86 Z"/>
+    <rect x="-39" y="-42" width="19" height="70" rx="9.5" transform="rotate(-7 -30 10)"/>
+    <rect x="-19" y="-60" width="19" height="84" rx="9.5" transform="rotate(-2 -10 10)"/>
+    <rect x="1" y="-58" width="19" height="82" rx="9.5" transform="rotate(3 10 10)"/>
+    <rect x="21" y="-40" width="18" height="66" rx="9" transform="rotate(9 30 10)"/>
+  </g>
+  <path d="M-24 68 L-58 26" stroke="#a86f48" stroke-width="25" stroke-linecap="round"/>
+  <path d="M-24 68 L-58 26" stroke="#e9b48a" stroke-width="20" stroke-linecap="round"/>
+  <path d="M-30 22 C-34 40 -26 60 -22 82 L22 82 C28 60 34 40 31 22 Z" fill="#e9b48a"/>
+  <path d="M-16 34 C-6 40 8 40 18 34" fill="none" stroke="#a86f48" stroke-width="2" stroke-linecap="round" opacity=".5"/>
+</svg>`;

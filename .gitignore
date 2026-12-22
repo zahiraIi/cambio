@@ -7,3 +7,6 @@ dist
 .superpowers
 .playwright-mcp
 .dev.vars
+*.tsbuildinfo
+next-env.d.ts
+apps/web/AGENTS.md

@@ -6,6 +6,7 @@ Multiplayer Cambio card game, designed to run on free hosting tiers.
 |---|---|---|
 | Rules engine | `packages/engine` | Built and tested |
 | Real-time server (Cloudflare Durable Objects) | `apps/realtime` | Built and tested, not deployed |
+| Game table (Next.js) | `apps/web` | Playable locally against bots |
 | Accounts API (Vercel, Neon) | `apps/web` | Planned |
 
 ## Test
@@ -25,6 +26,15 @@ checks that no card is lost or duplicated and that the match can continue. Total
 ```bash
 FUZZ_SEED=8435 FUZZ_SEATS=4 pnpm --filter @cambio/engine exec vitest run test/fuzz
 ```
+
+## Play against bots locally
+
+```bash
+nvm use
+pnpm playtest    # then open http://localhost:3000
+```
+
+This starts the real-time server and the game page (`apps/web`) on this machine only. Refreshing mid-game rejoins the match.
 
 ## Run the real-time server
 
@@ -57,7 +67,7 @@ releasing a burst of moves. It then accounts for every step of every match. In t
 (`bench/results/recovery.json`):
 
 - 40 of 40 matches finished, with no accepted move lost or applied twice.
-- 34 moves were saved but unanswered when the server died. Resending them returned the saved reply.
+- 39 moves were saved but unanswered when the server died. Resending them returned the saved reply.
 - All 40 signed results arrived.
 
 This runs on one machine. It says nothing about speed over a network.

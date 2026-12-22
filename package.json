@@ -8,7 +8,8 @@
   },
   "scripts": {
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck && tsc -p bench",
+    "typecheck": "pnpm -r typecheck && tsc -p bench && tsc -p playtest",
+    "playtest": "node playtest/serve.ts",
     "bench:recovery": "node bench/recovery.ts"
   },
   "devDependencies": {
