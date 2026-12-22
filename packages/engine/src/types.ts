@@ -72,7 +72,7 @@ export interface RoomState {
   deck: Card[];
   /** Top card is the last element. */
   discard: Card[];
-  drawn: { card: Card; source: 'DECK' | 'DISCARD' } | null;
+  drawn: { card: Card; source: 'DECK' | 'DISCARD'; seatId: string } | null;
   ability: { kind: AbilityKind; kingTarget: SlotRef | null } | null;
   /** `discardSeq` is the `seq` of the command that made the discard. */
   snapWindow: { discardSeq: number; rank: Rank; claimed: boolean } | null;

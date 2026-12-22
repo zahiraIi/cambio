@@ -18,7 +18,7 @@ export function snapAttempt(
   if (!snapWindow || snapWindow.claimed || snapWindow.discardSeq !== cmd.discardSeq) {
     return 'SNAP_REJECTED';
   }
-  if (draft.drawn && draft.turnSeatId === snapperId) return 'FINISH_DRAW_FIRST';
+  if (draft.drawn?.seatId === snapperId) return 'FINISH_DRAW_FIRST';
   const snapper = findSeat(draft, snapperId)!;
   if (cardCount(snapper) >= MAX_SLOTS) return 'HAND_FULL';
 
@@ -79,6 +79,8 @@ export function giveCard(
     ...(ownSlotIndex === null && { timedOut: true }),
   });
 
+  cancelKingSwapOn(draft, { seatId: from, slotIndex });
+
   if (cardCount(giver) === 0) {
     showdown(draft, events, nowMs, 'HAND_CLEARED', from);
     return null;
@@ -100,7 +102,7 @@ function takePenalty(
   return slotIndex;
 }
 
-/** A black king cannot swap a card that has just been snapped away. */
+/** A black king cannot swap a card that has just been snapped or given away. */
 function cancelKingSwapOn(draft: RoomState, target: SlotRef): void {
   const kingTarget = draft.ability?.kingTarget;
   if (kingTarget?.seatId === target.seatId && kingTarget.slotIndex === target.slotIndex) {

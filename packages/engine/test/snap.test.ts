@@ -199,6 +199,16 @@ describe("snapping an opponent's card", () => {
     expect(hand(byOther, 's1')).toEqual(['2S', '3D']);
   });
 
+  it('cancels a black king whose peeked card is given away', () => {
+    const peeked = script(
+      rig({ hands: [['2H', '3H'], ['4D', '3D'], ['KD', '3S']], deck: ['KC'] }), ['s0', draw], ['s0', play],
+      ['s0', { type: 'USE_ABILITY_TARGET', targetSeatId: 's1', targetSlotIndex: 0 }],
+    );
+    const next = script(peeked, ['s1', snap(peeked, 's2', 0)], ['s1', give(0)]);
+    expect(next).toMatchObject({ phase: 'DRAW', turnSeatId: 's1', ability: null });
+    expect(hand(next, 's2')).toEqual(['4D', '3S']);
+  });
+
   it('keeps a pending ability when another card is snapped', () => {
     const s = script(
       rig({ hands: [['2H', '3H'], ['9D', '3D'], ['2S', '3S']], deck: ['9C'] }), ['s0', draw], ['s0', play],

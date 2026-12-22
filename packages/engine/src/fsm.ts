@@ -212,7 +212,7 @@ function drawDeck(
 ): null {
   const card = drawFromDeck(draft, events, nowMs);
   markKnown(card, draft.turnSeatId!);
-  draft.drawn = { card, source: 'DECK' };
+  draft.drawn = { card, source: 'DECK', seatId: draft.turnSeatId! };
   log(draft, events, nowMs, { type: 'DREW_DECK', seatId: draft.turnSeatId, ...(timedOut && { timedOut }) });
   enterPhase(draft, 'DECIDE', nowMs);
   return null;
@@ -221,7 +221,7 @@ function drawDeck(
 function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): RejectReason | null {
   const card = draft.discard.pop();
   if (!card) return 'INVALID_TARGET';
-  draft.drawn = { card, source: 'DISCARD' };
+  draft.drawn = { card, source: 'DISCARD', seatId: draft.turnSeatId! };
   log(draft, events, nowMs, {
     type: 'DREW_DISCARD', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
   });
