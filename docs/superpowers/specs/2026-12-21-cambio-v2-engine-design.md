@@ -1,0 +1,123 @@
+# Cambio v2: engine design (project 1 of 3)
+
+Status: approach and rules approved in conversation on 2026-12-21. Items marked **(call)** are the builder's choices.
+
+Source: `2026-12-21-cambio-v2-architecture-source.md`. Where the two differ, this document wins.
+
+## Intent
+
+Replace the Go/vanilla-JS/Python game with a free-to-host, always-on multiplayer Cambio whose reliability and privacy claims are backed by reproducible tests. Three projects, in order, each with its own plan:
+
+1. **Engine** (this document): `packages/engine`, pure TypeScript.
+2. **Real-time**: `apps/realtime`, plus the recovery and load benchmarks.
+3. **Accounts**: `apps/web` API, plus the Neon query proof.
+
+## Goals
+
+- All rules in a pure, synchronous, deterministic reducer with no I/O or clock.
+- No unauthorized card value reaches any seat, in any phase.
+- Frontend-ready protocol, validated with Zod.
+- 10,000+ randomized full games with cards conserved and no deadlocks.
+
+## Non-goals
+
+UI, networking, persistence, Elo, neural-net bots, Stripe, ads, Kubernetes, LLM coaching. The existing weights are not carried over: they were trained on the old rules.
+
+## Approaches
+
+- **Full replacement in TypeScript (chosen).** One language and one engine shared by server and UI. Cost: the rules are rewritten and retested.
+- **Keep the Go engine, add persistence.** Less rewriting, but it cannot run natively in a Durable Object.
+- **Compile Go to WASM.** Keeps the code, but adds payload and awkward debugging, and the rules change anyway.
+
+## Repository
+
+Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, Python, web, Docker, Terraform and model files. Keep `docs/`. Leave the untracked `CLAUDE.md`, `reports/`, `research_notes/` and `.playwright-mcp/` untouched. No AWS resources exist. Pushing is a separate step.
+
+## Rules
+
+- 2-6 seats. 54 cards (jokers configurable off). Red King -1, Joker 0, Ace 1, 2-10 face value, J/Q 10, Black King 10 (configurable).
+- Four face-down cards each, slots 0-3. Slots 2 and 3 are shown to their owner automatically for 10 seconds, then seat 0 begins **(call: automatic, so no peek command is needed)**.
+- A turn: call Cambio, or draw from the deck or discard pile. Then swap the drawn card into an occupied slot, or discard it.
+- Discarding a card drawn from the deck may trigger its ability; the player can opt out. Swapped-out cards and cards taken from the discard pile never trigger one.
+- 7/8: peek own. 9/10: peek opponent. J/Q: blind swap. Black King: peek one opponent card, then optionally swap it with one of your own.
+- If a snap removes the card a Black King just peeked, the ability ends **(call)**.
+
+### Snapping
+
+- Each turn discard opens a window identified by `discardSeq`; the initial face-up card does not. One successful snap per window. A snapped card does not open a new window.
+- Any seat may snap its own or any opponent's card, without having peeked at it. A player holding a drawn card must resolve it first.
+- Right rank: the card goes to the discard pile. For an opponent's card, the snapper then gives one of their own cards into the emptied slot. All other play pauses until they do **(call)**.
+- Wrong rank: the snapper takes one face-down penalty card that nobody sees, in the lowest empty slot, up to slot 7. The attempted card stays hidden.
+- A stale or already-won `discardSeq` is `SNAP_REJECTED`: no penalty and no state change.
+- A seat holding 8 cards cannot snap **(call)**. This stops penalty-free guessing and guarantees the deck can always be replenished.
+- No snapping after Cambio is called.
+
+### Ending
+
+- Cambio: every other seat gets one final turn, then showdown. The caller's hand stays hidden until then, and can still be affected by abilities.
+- Lowest total wins. A tie involving the caller goes to the non-callers; tied non-callers share the win.
+- Emptying your hand wins immediately, unless you are owed a card from an opponent's snap.
+- An empty deck is refilled by reshuffling the discard pile except its top card.
+
+### Timeouts **(call: durations)**
+
+The state exposes one `deadlineMs`; the host sends a system `TIMEOUT` when it passes.
+
+| Waiting for | Limit | On timeout |
+|---|---|---|
+| Starting peek | 10s | Begin turns |
+| Draw | 30s | Draw from deck and discard, no ability |
+| Decide | 30s | Discard, no ability |
+| Ability | 15s | Skip it |
+| Give a card | 10s | Give the lowest occupied slot |
+
+A completed snap or penalty never extends the current turn's deadline. When a give interrupts a turn, the remaining time resumes afterwards.
+
+## Interfaces
+
+`applyCommand(state, cmd, ctx) -> { nextState, events } | { rejected, reason }`. `ctx` carries `seatId` and `nowMs`. Input state is never mutated. A rejection changes nothing, including `seq`; every accepted command raises `seq` by one.
+
+Changes to the source protocol:
+
+- `DISCARD_DRAWN { useAbility?: boolean }`, default true.
+- `GIVE_CARD { ownSlotIndex }`, new.
+- `DECLINE_ABILITY`, new. Skips any ability, including the King swap.
+- `SNAP_ATTEMPT` is checked against `discardSeq`, not `expectedSeq`, so a slower snapper gets `SNAP_REJECTED` rather than a stale-sequence error.
+- Other gameplay commands with the wrong `expectedSeq` get `STALE_SEQ`; the client retries from the new view.
+- `TIMEOUT` is internal and is not in the client schema.
+
+Command deduplication belongs to the real-time project.
+
+## Privacy
+
+- `projectForSeat` builds a view from an allow-list; it never copies state and deletes fields.
+- It never exposes the seed, deck order, another seat's drawn deck card, or another seat's peeks.
+- The viewer sees a face-down card's value only during their own active peek. Moving or discarding the card ends the peek.
+- Knowledge is tracked per card, so `knownByViewer` follows a card the viewer has seen when it changes slots. It is cleared on reshuffle.
+- Card IDs are opaque, derived from the secret seed, and replaced on reshuffle. Otherwise a discarded card could be recognized later.
+- Events carry an audience. Public log entries never name a hidden card.
+- Validation errors never reveal a card's value.
+
+## Fairness
+
+The host supplies a 32-byte CSPRNG seed at start. `SHA-256(seed)` is public from the deal and the seed is revealed at showdown. Shuffles use a SHA-256 counter stream with rejection sampling and Fisher-Yates, domain-separated by reshuffle number. A synchronous hash library (`@noble/hashes`) keeps the reducer synchronous **(call)**. This proves the deck was not changed after the deal, not that the server chose the seed blindly.
+
+## Bots
+
+A bot receives only its `SeatView` and its own memory of what it was shown, never `RoomState`, so it cannot cheat. `casual` forgets and errs; `tactical` remembers and plays expected value. Randomness is injected.
+
+## Later projects: decisions already made
+
+- Only matches made up entirely of signed-in humans change Elo.
+- Guest and bot matches are saved as casual; bots are stored without an account, so `match_participants.user_id` must be nullable with a different primary key.
+
+## Done when
+
+- `fsm.test.ts` covers every rule above, including timeouts and snap races.
+- `privacy.test.ts` checks every seat's view and events in every phase, including after a reshuffle.
+- `fuzz.test.ts` completes 10,000+ seeded four-player games, plus smaller 2- and 6-player runs, conserving 52/54 cards, with a printed seed for any failure.
+- Type-check passes and a results artifact is written to `bench/results/`.
+
+## Left to the builder
+
+File layout within `packages/engine/src`, internal state shape, bot heuristics, event names, test helpers.
