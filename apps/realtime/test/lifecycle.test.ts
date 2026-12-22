@@ -137,6 +137,32 @@ describe('closing rooms', () => {
     expect(await ana!.closed).toEqual({ code: 4410 });
   });
 
+  it('closes a lobby that never starts after 2 h', async () => {
+    const { code, clients: [ana] } = await seatedRoomAt(START, 'ana', 'ben');
+    expect(await alarmTime(code)).toBe(START + 120 * MINUTE);
+    await alarmAt(code, START + 120 * MINUTE - 1);
+    expect(await isOpen(code)).toBe(true);
+    await alarmAt(code, START + 120 * MINUTE);
+    expect(await ana!.closed).toEqual({ code: 4410 });
+  });
+
+  it('tries again when a room cannot be deleted', async () => {
+    const code = await createRoom();
+    const closeAtMs = (await readRecord(code)).createdAtMs + 10 * MINUTE;
+    await inside(code, (_room, ctx) => {
+      const { deleteAll } = ctx.storage;
+      ctx.storage.deleteAll = async () => {
+        ctx.storage.deleteAll = deleteAll;
+        throw new Error('SQLITE_FULL');
+      };
+    });
+    await alarmAt(code, closeAtMs);
+    expect(await isOpen(code)).toBe(true);
+    expect(await alarmTime(code)).toBe(closeAtMs + 30_000);
+    await alarmAt(code, closeAtMs + 30_000);
+    expect(await isOpen(code)).toBe(false);
+  });
+
   it('can reuse the code of a closed room', async () => {
     const code = await createRoom();
     await alarmAt(code, (await readRecord(code)).createdAtMs + 10 * MINUTE);

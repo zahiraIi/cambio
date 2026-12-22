@@ -10,13 +10,13 @@
     40,
     40
   ],
-  "commandsAccepted": 2194,
-  "duplicatesSent": 442,
-  "duplicatesAnswered": 408,
-  "repliesRecoveredAfterRestart": 33,
+  "commandsAccepted": 2258,
+  "duplicatesSent": 454,
+  "duplicatesAnswered": 420,
+  "repliesRecoveredAfterRestart": 34,
   "reconnects": 800,
   "timeouts": 40,
   "resultsReceived": 40,
   "resultsDeliveredMoreThanOnce": 0,
-  "seconds": 65
+  "seconds": 60
 }

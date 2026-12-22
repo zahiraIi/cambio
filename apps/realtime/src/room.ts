@@ -84,10 +84,10 @@ export class CambioRoom extends DurableObject<Env> {
       return refuse(CLOSE.MATCH_STARTED, 'Match already started');
     }
 
-    const others = this.ctx.getWebSockets(player.userId)
+    const others = this.openSockets(player.userId)
       .sort((a, b) => attachmentOf(a).connectedAtMs - attachmentOf(b).connectedAtMs);
     for (const old of others.slice(0, Math.max(0, others.length + 1 - MAX_CONNECTIONS_PER_PLAYER))) {
-      close(old, CLOSE.REPLACED, 'Replaced by a newer connection');
+      this.disconnect(old, CLOSE.REPLACED, 'Replaced by a newer connection');
     }
 
     const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
@@ -99,16 +99,20 @@ export class CambioRoom extends DurableObject<Env> {
   }
 
   override webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): void {
+    // A client can keep sending after we close its socket, by never answering.
+    if (socket.readyState !== WebSocket.OPEN) return;
     if (!this.record) return close(socket, CLOSE.ROOM_CLOSED, 'Room closed');
-    if (this.isFlooding(socket)) return close(socket, CLOSE.TOO_FAST, 'Too many messages');
+    // Normally does nothing. It revives a match whose alarm could not be saved.
+    this.arm();
+    if (this.isFlooding(socket)) return this.disconnect(socket, CLOSE.TOO_FAST, 'Too many messages');
     const message = parse(raw);
-    if (message === undefined) return close(socket, CLOSE.BAD_MESSAGE, 'Malformed message');
+    if (message === undefined) return this.disconnect(socket, CLOSE.BAD_MESSAGE, 'Malformed message');
 
     const { player, seatId } = attachmentOf(socket);
     const command = C2SSchema.safeParse(message);
     if (!command.success) {
       const id = envelope.safeParse(message);
-      if (!id.success) return close(socket, CLOSE.BAD_MESSAGE, 'Malformed message');
+      if (!id.success) return this.disconnect(socket, CLOSE.BAD_MESSAGE, 'Malformed message');
       return send(socket, this.rejection(id.data.clientCmdId, 'INVALID_COMMAND'));
     }
     const cmd = command.data;
@@ -139,20 +143,27 @@ export class CambioRoom extends DurableObject<Env> {
 
   override webSocketClose(socket: WebSocket, code: number, reason: string): void {
     // 1005 and 1006 are reserved and may not be sent back.
-    close(socket, code === 1005 || code === 1006 ? 1000 : code, reason);
-    this.refreshPresence(socket);
+    this.disconnect(socket, code === 1005 || code === 1006 ? 1000 : code, reason);
   }
 
   override webSocketError(socket: WebSocket): void {
-    close(socket, 1011, 'Connection error');
+    this.disconnect(socket, 1011, 'Connection error');
+  }
+
+  /** Sockets we have closed stay listed until the client answers, so leave those out. */
+  private openSockets(userId?: string): WebSocket[] {
+    return this.ctx.getWebSockets(userId).filter((socket) => socket.readyState === WebSocket.OPEN);
+  }
+
+  private disconnect(socket: WebSocket, code: CloseCode | number, reason: string): void {
+    close(socket, code, reason);
     this.refreshPresence(socket);
   }
 
   /** Records who is connected. Saves only when that has changed. */
   private refreshPresence(leaving?: WebSocket): void {
     if (!this.record) return;
-    const open = this.ctx.getWebSockets()
-      .filter((socket) => socket !== leaving && socket.readyState === WebSocket.OPEN);
+    const open = this.openSockets().filter((socket) => socket !== leaving);
     const present = new Set(open.map((socket) => attachmentOf(socket).seatId));
     const nowMs = this.now();
     const awaySinceMs: Record<string, number> = {};
@@ -196,8 +207,10 @@ export class CambioRoom extends DurableObject<Env> {
       retryAtMs = this.now() + RETRY_ALARM_MS;
     }
     this.isHandlingAlarm = false;
-    if (retryAtMs === null) this.arm();
-    else this.setAlarm(retryAtMs);
+    if (retryAtMs === null) return this.arm();
+    // If this fails too, the error reaches Cloudflare, which retries the alarm itself.
+    await this.ctx.storage.setAlarm(retryAtMs);
+    this.alarmAtMs = retryAtMs;
   }
 
   private async handle(due: Due): Promise<void> {
@@ -265,11 +278,11 @@ export class CambioRoom extends DurableObject<Env> {
   }
 
   private async closeRoom(): Promise<void> {
-    for (const socket of this.ctx.getWebSockets()) close(socket, CLOSE.ROOM_CLOSED, 'Room closed');
-    this.record = null;
-    this.rejections.clear();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    this.record = null;
+    this.rejections.clear();
+    for (const socket of this.ctx.getWebSockets()) close(socket, CLOSE.ROOM_CLOSED, 'Room closed');
   }
 
   /** Sets the alarm if something is due before it. Every other change of plan costs no write. */
@@ -331,7 +344,7 @@ export class CambioRoom extends DurableObject<Env> {
     });
 
     if (newcomer) {
-      for (const socket of this.ctx.getWebSockets(newcomer.userId)) {
+      for (const socket of this.openSockets(newcomer.userId)) {
         socket.serializeAttachment({ ...attachmentOf(socket), seatId: newcomer.seatId });
       }
     }
@@ -384,9 +397,12 @@ export class CambioRoom extends DurableObject<Env> {
   private broadcast(events: EngineEvent[], newcomer?: string): void {
     const { state } = this.record!;
     const nowMs = this.now();
-    for (const socket of this.ctx.getWebSockets()) {
+    for (const socket of this.openSockets()) {
       const { seatId } = attachmentOf(socket);
-      if (!seatId) continue;
+      if (!seatId) {
+        if (state.phase !== 'LOBBY') this.disconnect(socket, CLOSE.MATCH_STARTED, 'Match already started');
+        continue;
+      }
       if (seatId === newcomer) {
         this.sendSnapshot(socket, seatId);
         continue;

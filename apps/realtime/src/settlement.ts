@@ -82,6 +82,8 @@ export async function deliver(
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Cambio-Signature': await sign(body, secret) },
       body,
+      // Following one would turn the POST into a GET and lose the result.
+      redirect: 'manual',
       signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
     });
     await response.body?.cancel();

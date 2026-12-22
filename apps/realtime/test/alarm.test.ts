@@ -2,6 +2,7 @@ import { abortAllDurableObjects, runDurableObjectAlarm } from 'cloudflare:test';
 import type { BotMemory, RoomState } from '@cambio/engine';
 import { decideTurn, observe } from '@cambio/engine';
 import { describe, expect, it } from 'vitest';
+import type { CambioRoom } from '../src/room.ts';
 import { TestClient } from './client.ts';
 import {
   advance, alarmTime, inside, readRecord, readState, seatedRoomAt, setClock, startedRoom, stubFor,
@@ -115,6 +116,28 @@ describe('the alarm', () => {
     expect(await alarmTime(code)).toBe(START + 40_000);
     await advance(code);
     expect((await readState(code)).phase).not.toBe('INIT_PEEK');
+  });
+
+  it('recovers when neither the match nor the alarm can be saved', async () => {
+    const { code, me } = await soloRoom();
+    await setClock(code, START + 10_000);
+    const failure = await inside(code, async (room, ctx) => {
+      const { save } = room.store;
+      const { setAlarm } = ctx.storage;
+      room.store.save = () => { throw new Error('SQLITE_FULL'); };
+      ctx.storage.setAlarm = async () => { throw new Error('SQLITE_FULL'); };
+      await ctx.storage.deleteAlarm();
+      // Failing outright makes Cloudflare retry, instead of the match stopping silently.
+      const thrown = await (room as unknown as CambioRoom).alarm().then(() => null, (e: Error) => e.message);
+      room.store.save = save;
+      ctx.storage.setAlarm = setAlarm;
+      return thrown;
+    });
+    expect(failure).toBe('SQLITE_FULL');
+    expect(await alarmTime(code)).toBeNull();
+    me.raw(JSON.stringify({ type: 'PING', clientTs: 1 }));
+    await me.next('PONG');
+    expect(await alarmTime(code)).toBe(START + 10_000);
   });
 
   it('drops a bot move the engine refuses', async () => {

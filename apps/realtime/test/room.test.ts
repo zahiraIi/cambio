@@ -1,4 +1,4 @@
-import { abortAllDurableObjects, evictDurableObject } from 'cloudflare:test';
+import { abortAllDurableObjects, evictDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import type { Phase } from '@cambio/engine';
 import { projectForSeat } from '@cambio/engine';
 import { exports } from 'cloudflare:workers';
@@ -187,6 +187,50 @@ describe('connections', () => {
     expect(await ben!.next('CMD_ACK', (m) => m.clientCmdId === id)).toMatchObject({ accepted: false, reason: 'INVALID_COMMAND' });
     ana!.send({ type: 'START_GAME' });
     await ben!.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
+  });
+
+  it('ignores a client that will not hang up', async () => {
+    const { code, clients: [ana] } = await seatedRoom('ana', 'ben');
+    const bad = await TestClient.stubborn(code, 'bad');
+    bad.send({ type: 'JOIN_SEAT' });
+    await bad.next('STATE_SNAPSHOT');
+    bad.raw('junk');
+    expect(await bad.closed).toEqual({ code: 4400 });
+    // It counts as gone at once, and nothing it sends is played.
+    expect(Object.keys((await inside(code, (room) => room.record!.awaySinceMs)))).toEqual([bad.view.viewerSeatId]);
+    const { seq } = await readState(code);
+    bad.send({ type: 'START_GAME' });
+    bad.send({ type: 'JOIN_SEAT' });
+    await quiet();
+    expect((await readState(code)).seq).toBe(seq);
+
+    // Nor after the room has slept.
+    await evictDurableObject(stubFor(code));
+    bad.send({ type: 'START_GAME' });
+    await quiet();
+    expect((await readState(code)).seq).toBe(seq);
+
+    // Its seat is freed while its socket lingers. Everyone else plays on.
+    await inside(code, async (room) => {
+      room.record!.awaySinceMs[bad.view.viewerSeatId] = 0;
+    });
+    await runDurableObjectAlarm(stubFor(code));
+    await inside(code, (_room, ctx) => ctx.storage.setAlarm(Date.now() + 60_000));
+    await runDurableObjectAlarm(stubFor(code));
+    expect((await readState(code)).seats).toHaveLength(2);
+    const late = await TestClient.connect(code, 'cat');
+    late.send({ type: 'JOIN_SEAT' });
+    await late.next('STATE_SNAPSHOT');
+    const id = ana!.send({ type: 'START_GAME', expectedSeq: (await readState(code)).seq });
+    expect(await ana!.next('CMD_ACK', (m) => m.clientCmdId === id)).toMatchObject({ accepted: true });
+    for (const c of [ana!, late]) await c.next('STATE_PATCH', (m) => m.view.phase === 'INIT_PEEK');
+  });
+
+  it('turns away spectators when the match starts', async () => {
+    const { code, clients: [ana] } = await seatedRoom('ana', 'ben');
+    const watcher = await TestClient.connect(code, 'cat');
+    ana!.send({ type: 'START_GAME' });
+    expect(await watcher.closed).toEqual({ code: 4403 });
   });
 
   it('refuses a latecomer', async () => {

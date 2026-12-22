@@ -29,6 +29,7 @@ describe('nextDue', () => {
   it('returns null for nothing', () => {
     const record = newRecord('ABCDEF', {}, 0);
     record.emptySinceMs = null;
+    record.state.phase = 'SHOWDOWN';
     expect(nextDue(record)).toBeNull();
   });
 

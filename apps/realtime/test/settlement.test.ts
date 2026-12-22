@@ -88,6 +88,13 @@ describe('delivery', () => {
     expect(await deliver('', 'https://a.example', 's', broken)).toBe(false);
   });
 
+  it('does not mistake a redirect for delivery', async () => {
+    const loginPage = (async (_url: string, init?: RequestInit) => (init?.redirect === 'manual'
+      ? new Response(null, { status: 302, headers: { Location: '/login' } })
+      : new Response('Please log in'))) as unknown as typeof fetch;
+    expect(await deliver('', 'https://a.example', 's', loginPage)).toBe(false);
+  });
+
   it('backs off', () => {
     expect([1, 2, 3, 11, 12, 100].map(retryDelay)).toEqual([2000, 4000, 8000, 2_048_000, 3_600_000, 3_600_000]);
   });

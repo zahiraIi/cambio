@@ -15,6 +15,8 @@ export const DELAYS = {
   emptyRoomMs: 2 * MINUTE,
   /** How long a new room waits for its first player. */
   unusedRoomMs: 10 * MINUTE,
+  /** How long a lobby may go without starting. */
+  lobbyMs: 2 * HOUR,
   /** A match nobody moves in would otherwise time out turns forever. */
   idleMatchMs: 30 * MINUTE,
   finishedRoomMs: 30 * MINUTE,
@@ -53,6 +55,7 @@ function closesAt(record: RoomRecord): number | null {
   const wasUsed = record.log.length > 0;
   const times: number[] = [];
   if (emptySinceMs !== null) times.push(emptySinceMs + (wasUsed ? DELAYS.emptyRoomMs : DELAYS.unusedRoomMs));
+  if (state.phase === 'LOBBY') times.push(record.createdAtMs + DELAYS.lobbyMs);
   if (finishedAtMs !== null) times.push(finishedAtMs + DELAYS.finishedRoomMs);
   else if (state.phase !== 'LOBBY' && lastHumanMoveMs !== null) times.push(lastHumanMoveMs + DELAYS.idleMatchMs);
   return times.length > 0 ? Math.min(...times) : null;

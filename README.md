@@ -57,7 +57,7 @@ releasing a burst of moves. It then accounts for every step of every match. In t
 (`bench/results/recovery.json`):
 
 - 40 of 40 matches finished, with no accepted move lost or applied twice.
-- 33 moves were saved but unanswered when the server died. Resending them returned the saved reply.
+- 34 moves were saved but unanswered when the server died. Resending them returned the saved reply.
 - All 40 signed results arrived.
 
 This runs on one machine. It says nothing about speed over a network.
@@ -76,6 +76,9 @@ k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... bench/load.js
 Cloudflare's free plan allows 100,000 saved rows a day across all rooms, resetting at 00:00 UTC. A move saves one row,
 plus at most one for a timer. Past the limit moves fail until the reset. The load test alone uses a large share of a
 day's allowance.
+
+Before a public launch, limit how many rooms one player can create. Nothing does yet, so one player could use up the
+daily allowance.
 
 Rules and design decisions: `docs/superpowers/specs/`.
 

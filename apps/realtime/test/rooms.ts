@@ -83,6 +83,7 @@ async function seat(nowMs: number | null, names: string[]): Promise<TestRoom> {
   if (nowMs !== null) {
     await inside(code, async (room, ctx) => {
       room.now = () => nowMs;
+      room.record!.createdAtMs = nowMs;
       // Creating the room set an alarm by the real clock.
       room.alarmAtMs = null;
       await ctx.storage.deleteAlarm();

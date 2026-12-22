@@ -50,7 +50,7 @@ export class TestClient {
   private unread: S2C[] = [];
   private waiting: (() => void)[] = [];
 
-  private constructor(readonly socket: WebSocket) {
+  private constructor(readonly socket: WebSocket, ignoresClose = false) {
     this.closed = new Promise((resolve) => {
       socket.addEventListener('close', (e) => {
         this.closeCode = e.code;
@@ -65,10 +65,12 @@ export class TestClient {
       this.unread.push(message);
       this.waiting.splice(0).forEach((wake) => wake());
     });
-    socket.accept();
+    socket.accept({ allowHalfOpen: ignoresClose });
   }
 
-  static async open(code: string, token: string | null, headers: Record<string, string> = {}): Promise<TestClient> {
+  static async open(
+    code: string, token: string | null, headers: Record<string, string> = {}, ignoresClose = false,
+  ): Promise<TestClient> {
     const response = await exports.default.fetch(new Request(`${BASE}/rooms/${code}/ws`, {
       headers: {
         Upgrade: 'websocket',
@@ -77,12 +79,17 @@ export class TestClient {
       },
     }));
     if (!response.webSocket) throw new Error(`no websocket: ${response.status}`);
-    return new TestClient(response.webSocket);
+    return new TestClient(response.webSocket, ignoresClose);
   }
 
   /** Connects as a player named after `userId`. */
   static async connect(code: string, userId: string, claims: object = {}): Promise<TestClient> {
     return TestClient.open(code, await mintToken({ sub: userId, username: userId, ...claims }));
+  }
+
+  /** A client that never answers when the server closes its socket. */
+  static async stubborn(code: string, userId: string): Promise<TestClient> {
+    return TestClient.open(code, await mintToken({ sub: userId, username: userId }), {}, true);
   }
 
   /** Sends a command, filling in the envelope. Returns its id. */
