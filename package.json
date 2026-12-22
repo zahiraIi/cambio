@@ -8,7 +8,13 @@
   },
   "scripts": {
     "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck && tsc -p bench",
+    "bench:recovery": "node bench/recovery.ts"
+  },
+  "devDependencies": {
+    "@cambio/engine": "workspace:*",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.0.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

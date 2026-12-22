@@ -6,7 +6,17 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      '@cambio/engine':
+        specifier: workspace:*
+        version: link:packages/engine
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
 
   apps/realtime:
     dependencies:
