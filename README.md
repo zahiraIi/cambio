@@ -1,6 +1,6 @@
 # Cambio
 
-An online version of Cambio, the card game about remembering what's in front of you. Play in the browser with friends or against bots.
+A game dear to me and many of my close friends, countless hours and nights spent playing at vela and eigth college. Now we can play with everyone no matter where we are in the world :)
 
 **[Play it now](https://cambio.zahiral1.workers.dev)**. You can join as a guest, with no sign-up.
 
