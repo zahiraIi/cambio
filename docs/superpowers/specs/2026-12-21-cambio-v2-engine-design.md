@@ -46,7 +46,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 ### Snapping
 
 - Each turn discard opens a window identified by `discardSeq`; the initial face-up card does not. One successful snap per window. A snapped card does not open a new window.
-- The window closes when Cambio is called, or when the next player takes that card from the discard pile **(call)**.
+- The window closes when the next player takes that card from the discard pile **(call)**.
 - Any seat may snap its own or any opponent's card, without having peeked at it. A player holding a drawn card must resolve it first.
 - Right rank: the card goes to the discard pile. For an opponent's card, the snapper then gives one of their own cards into the emptied slot. All other play pauses until they do **(call)**.
 - Wrong rank: the snapper takes one face-down penalty card that nobody sees, in the lowest empty slot, up to slot 7. The attempted card stays hidden.
@@ -54,7 +54,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 - A snap names the card it aims at (`targetCardId`). If another card has moved into that slot, it is `SNAP_REJECTED` with no penalty **(call)**.
 - After a wrong snap, that player alone must wait 3 seconds before trying another (`SNAP_PAUSED`), so a slip costs one card.
 - A seat holding 8 cards takes no penalty card, so it gets one guess for each discard, then `HAND_FULL`. This keeps guessing costly and guarantees the deck can always be replenished. (Until 2026-12-22 such a seat could not snap at all, which locked players out for good.)
-- No snapping after Cambio is called.
+- Snapping goes on after Cambio is called, except by the caller or on the caller's cards (`HAND_LOCKED`, no penalty). When every turn has been played and the final discard is unsnapped, the `LAST_SNAP` phase leaves 6 seconds to snap it before showdown. (Until 2026-12-22 a Cambio call ended all snapping.)
 
 ### Ending
 
@@ -74,6 +74,7 @@ The state exposes one `deadlineMs`; the host sends a system `TIMEOUT` when it pa
 | Decide | 30s | Discard, no ability |
 | Ability | 15s | Skip it |
 | Give a card | 10s | Give the lowest occupied slot |
+| Last snap | 6s | Showdown |
 
 A completed snap or penalty never extends the current turn's deadline. When a give interrupts a turn, the remaining time resumes afterwards.
 

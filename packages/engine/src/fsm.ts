@@ -3,7 +3,7 @@ import { discardCard, drawFromDeck, findSeat, log, markKnown } from './cards.ts'
 import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
 import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
 import { giveCard, snapAttempt } from './snap.ts';
-import { endTurn, enterPhase, passTurn } from './turns.ts';
+import { endTurn, enterPhase, passTurn, showdown } from './turns.ts';
 import type { Card, Cosmetics, GameConfig, Phase, RoomState, Seat } from './types.ts';
 import { HAND_SIZE, INIT_LOOK_MS, INIT_PEEK_COUNT, MAX_SEATS, MIN_SEATS } from './types.ts';
 
@@ -82,7 +82,7 @@ const TURN_PHASE: Partial<Record<EngineCommand['type'], Phase>> = {
   DECLINE_ABILITY: 'ABILITY',
 };
 
-const SNAP_PHASES: readonly Phase[] = ['DRAW', 'DECIDE', 'ABILITY'];
+const SNAP_PHASES: readonly Phase[] = ['DRAW', 'DECIDE', 'ABILITY', 'LAST_SNAP'];
 
 function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): RejectReason | null {
   if (cmd.type === 'TIMEOUT') {
@@ -296,7 +296,6 @@ function swapDrawn(
 function callCambio(draft: RoomState, nowMs: number, events: EngineEvent[]): RejectReason | null {
   if (draft.cambio) return 'WRONG_PHASE';
   draft.cambio = { callerSeatId: draft.turnSeatId!, turnsLeft: draft.seats.length - 1 };
-  draft.snapWindow = null;
   log(draft, events, nowMs, { type: 'CAMBIO_CALLED', seatId: draft.turnSeatId });
   passTurn(draft, nowMs);
   return null;
@@ -324,6 +323,9 @@ function applyTimeout(draft: RoomState, nowMs: number, events: EngineEvent[]): n
       break;
     case 'GIVE':
       giveCard(draft, null, nowMs, events);
+      break;
+    case 'LAST_SNAP':
+      showdown(draft, events, nowMs, { reason: 'CAMBIO', timedOut: true });
       break;
   }
   return null;

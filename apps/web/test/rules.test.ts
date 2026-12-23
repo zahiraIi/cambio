@@ -82,6 +82,16 @@ group('clicks', () => {
     expect(clickOn(see(swapping, 'ben'), slot('ana', 0), { seatId: 'ben', slotIndex: 0 })).toBeNull();
     expect(clickOn(see(swapping, 'ben'), slot('cat', 0), null)).toMatchObject({ kind: 'choose' });
     expect(promptFor(see(swapping, 'ben'), null)).toBe('Pick one of your cards and one of theirs to swap. ana’s are locked');
+    // The final discard can still be snapped, by anyone but the caller.
+    const last = step(lastTurn('6', 2), 'ben', { type: 'DISCARD_DRAWN' });
+    expect(last.phase).toBe('LAST_SNAP');
+    expect(clickOn(see(last, 'ben'), slot('ben', 0), null)).toMatchObject({ kind: 'move', move: { type: 'SNAP_ATTEMPT' } });
+    expect(clickOn(see(last, 'ben'), slot('ana', 0), null)).toBeNull();
+    expect(clickOn(see(last), slot('ana', 0), null)).toBeNull();
+    expect(promptFor(see(last, 'ben'), null)).toBe('Last chance to snap');
+    expect(snapHint(see(last, 'ben'))).toBe('Snap open. Tap any card you think is a 6. ana’s are locked');
+    expect(promptFor(see(last), null)).toBe('Last chance for the others to snap');
+    expect(snapHint(see(last))).toBe('Your hand is locked');
     // With nobody else to swap with, the button must not promise a swap.
     expect(texts(lastTurn('J'))).toEqual(['Discard and blind swap', 'Just discard']);
     expect(texts(lastTurn('J', 2))).toEqual(['Discard']);

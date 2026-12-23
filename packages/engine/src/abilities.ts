@@ -1,4 +1,4 @@
-import { endPeeksOn, findSeat, log, markKnown } from './cards.ts';
+import { endPeeksOn, findSeat, isLocked, log, markKnown } from './cards.ts';
 import type { CommandOf, EngineEvent, RejectReason } from './protocol.ts';
 import { endTurn, enterPhase } from './turns.ts';
 import type { AbilityKind, CardFace, RoomState, Seat, SlotRef } from './types.ts';
@@ -24,9 +24,6 @@ export function abilityFor(card: CardFace): AbilityKind | null {
 
 const occupied = (seat: Seat): SlotRef[] =>
   seat.slots.flatMap((card, slotIndex) => (card ? [{ seatId: seat.seatId, slotIndex }] : []));
-
-/** Calling Cambio locks the caller's hand: its cards may be looked at, but not swapped. */
-const isLocked = (state: RoomState, seatId: string): boolean => state.cambio?.callerSeatId === seatId;
 
 /** Slots the pending ability may target. */
 export function validTargets(state: RoomState): SlotRef[] {

@@ -76,9 +76,10 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
   if (s.phase === 'GIVE') {
     return { seat: s.give!.from, cmd: { type: 'GIVE_CARD', ownSlotIndex: own(s.give!.from) } };
   }
-  if (s.snapWindow && !s.snapWindow.claimed && rng() < o.snapChance) {
-    const snappers = s.seats.filter((x) => !mustWait(s, x, o.nowMs ?? 0) && !(s.drawn && x.seatId === turn));
-    const targets = s.seats.flatMap((x) => occupied(x).map((i) => ({ x, i, card: x.slots[i]! })));
+  if (s.snapWindow && !s.snapWindow.claimed && rng() < (s.phase === 'LAST_SNAP' ? 0.5 : o.snapChance)) {
+    const unlocked = s.seats.filter((x) => x.seatId !== s.cambio?.callerSeatId);
+    const snappers = unlocked.filter((x) => !mustWait(s, x, o.nowMs ?? 0) && !(s.drawn && x.seatId === turn));
+    const targets = unlocked.flatMap((x) => occupied(x).map((i) => ({ x, i, card: x.slots[i]! })));
     // Half the time aim at a real match, so successful snaps are common too.
     const matches = targets.filter((t) => t.card.rank === s.snapWindow!.rank);
     if (snappers.length > 0) {
@@ -92,6 +93,7 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
       };
     }
   }
+  if (s.phase === 'LAST_SNAP') return TIMEOUT;
   if (s.phase === 'DRAW') {
     if (!s.cambio && s.turnCount >= o.cambioFrom && rng() < 0.15) return { seat: turn, cmd: { type: 'CALL_CAMBIO' } };
     return { seat: turn, cmd: { type: rng() < 0.75 || s.isDiscardLocked ? 'DRAW_DECK' : 'DRAW_DISCARD' } };

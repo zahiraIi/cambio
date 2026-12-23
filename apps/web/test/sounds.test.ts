@@ -64,9 +64,11 @@ describe('sounds', () => {
     s.seats.forEach((seat, i) => seat.slots.forEach((card) => Object.assign(card!, { rank: i === 0 ? 'A' : '9', suit: 'S' })));
     Object.assign(s.deck.at(-1)!, { rank: '6', suit: 'S' });
     const end = step(step(s, 'ben', { type: 'DRAW_DECK' }).after, 'ben', { type: 'DISCARD_DRAWN' });
-    expect(end.after.phase).toBe('SHOWDOWN');
-    expect(sounds(end)).toEqual(['place', 'fan', 'win']);
-    expect(sounds(end, 'ben')).toEqual(['place', 'fan', 'lose']);
+    expect(sounds(end)).toEqual(['place']);
+    const over = step(end.after, null, { type: 'TIMEOUT' });
+    expect(over.after.phase).toBe('SHOWDOWN');
+    expect(sounds(over)).toEqual(['fan', 'win']);
+    expect(sounds(over, 'ben')).toEqual(['fan', 'lose']);
   });
 
   it('have a file for every recording', () => {

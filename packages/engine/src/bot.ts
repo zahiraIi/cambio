@@ -158,12 +158,14 @@ export function decideSnap(
   if (view.drawn?.seatId === view.viewerSeatId) return null;
   const { own, others } = readTable(view, memory);
   if (own.length >= MAX_SLOTS) return null;
+  const caller = view.cambio?.callerSeatId;
+  if (caller === view.viewerSeatId) return null;
 
   const { rank, discardSeq } = view.snap;
   const matches = (slot: KnownSlot) => slot.face?.rank === rank;
   // Losing a red king raises the total, and a swap for one's worst card must shed points.
   const match = own.find((slot) => matches(slot) && slot.value >= 0)
-    ?? (highest(own)!.value > 0 ? others.find(matches) : undefined);
+    ?? (highest(own)!.value > 0 ? others.find((slot) => matches(slot) && slot.seatId !== caller) : undefined);
   if (!match) return null;
   if (difficulty === 'casual' && rng() < CASUAL_MISS_SNAP) return null;
   return {

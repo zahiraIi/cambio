@@ -175,6 +175,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .miss strong { font-size: 26px; line-height: 1.2; font-weight: 800; }
 .miss p { margin: 4px 0 14px; }
 .wait { display: block; height: 6px; border-radius: 3px; background: #fff; transform-origin: 0 50%; animation: wait linear forwards; }
+footer .wait { margin-top: 8px; background: var(--gold); }
 @keyframes wait { to { transform: scaleX(0); } }
 
 /* Phones held upright */

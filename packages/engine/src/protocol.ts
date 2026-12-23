@@ -9,7 +9,7 @@ import { MAX_SEATS, MAX_SLOTS } from './types.ts';
 export type RejectReason =
   | 'STALE_SEQ' | 'WRONG_PHASE' | 'NOT_YOUR_TURN' | 'NOT_SEATED' | 'NOT_HOST' | 'ALREADY_SEATED'
   | 'SEAT_TAKEN' | 'ROOM_FULL' | 'NOT_ENOUGH_PLAYERS' | 'INVALID_TARGET' | 'PLAY_PAUSED'
-  | 'FINISH_DRAW_FIRST' | 'SNAP_REJECTED' | 'SNAP_PAUSED' | 'HAND_FULL' | 'NOT_EXPIRED';
+  | 'FINISH_DRAW_FIRST' | 'SNAP_REJECTED' | 'SNAP_PAUSED' | 'HAND_FULL' | 'HAND_LOCKED' | 'NOT_EXPIRED';
 
 const LOG_TYPES = [
   'PLAYER_JOINED', 'GAME_STARTED', 'TURNS_BEGAN', 'DREW_DECK', 'DREW_DISCARD', 'DISCARDED',
@@ -155,7 +155,7 @@ const logEntry: z.ZodType<MoveLogEntry> = z.strictObject({
 const seatView: z.ZodType<SeatView> = z.strictObject({
   matchId: z.string(),
   seq: counter,
-  phase: z.enum(['LOBBY', 'INIT_PEEK', 'DRAW', 'DECIDE', 'ABILITY', 'GIVE', 'SHOWDOWN']),
+  phase: z.enum(['LOBBY', 'INIT_PEEK', 'DRAW', 'DECIDE', 'ABILITY', 'GIVE', 'LAST_SNAP', 'SHOWDOWN']),
   config: z.strictObject({ jokers: z.boolean(), blackKingValue: z.number() }),
   viewerSeatId: seatId,
   seats: z.array(z.strictObject({

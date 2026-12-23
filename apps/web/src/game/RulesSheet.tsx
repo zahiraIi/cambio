@@ -64,7 +64,7 @@ export function RulesButton({ className, isPlaying = false }: { className: strin
           </ul>
 
           <h3>Calling Cambio</h3>
-          <p>Think you’re lowest? Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap cards with you. Everyone else gets one more turn, then all cards are turned over. If you tie for lowest, you lose the tie.</p>
+          <p>Think you’re lowest? Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap or snap your cards, and you can’t snap either. Everyone else gets one more turn and can still snap. After the last discard there are 6 seconds left to snap it, then all cards are turned over. If you tie for lowest, you lose the tie.</p>
 
           <p>A small dot marks a card you’ve seen.</p>
         </div>

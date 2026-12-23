@@ -253,12 +253,12 @@ describe('cambio', () => {
   it('gives everyone else one final turn', () => {
     let s = rig({ hands: [plain('H'), plain('D'), plain('S')], deck: ['5C', '5S', '5D'] });
     s = script(s, ['s0', draw], ['s0', toss], ['s1', cambio]);
-    expect(s).toMatchObject({ turnSeatId: 's2', cambio: { callerSeatId: 's1', turnsLeft: 2 }, snapWindow: null });
+    expect(s).toMatchObject({ turnSeatId: 's2', cambio: { callerSeatId: 's1', turnsLeft: 2 } });
     rejects(s, 's2', cambio, 'WRONG_PHASE');
     s = script(s, ['s2', draw], ['s2', toss]);
-    expect(s).toMatchObject({ turnSeatId: 's0', phase: 'DRAW', snapWindow: null });
+    expect(s).toMatchObject({ turnSeatId: 's0', phase: 'DRAW' });
     const end = script(s, ['s0', draw]);
-    const r = run(end, 's0', toss);
+    const r = run(run(end, 's0', toss).nextState, null, timeout, NOW + 6000);
     expect(r.nextState).toMatchObject({ phase: 'SHOWDOWN', deadlineMs: null, turnSeatId: null });
     expect(r.nextState.result!.reason).toBe('CAMBIO');
     expect(entries(r).at(-1)!.type).toBe('SHOWDOWN');
@@ -274,13 +274,14 @@ describe('cambio', () => {
     [[['A' + 'H'], ['JOKER', 'KH'], ['4S']], ['s1']],
   ])('scores and breaks ties: %j', (hands, winners) => {
     let s = run(rig({ hands }), 's0', cambio).nextState;
-    while (s.phase !== 'SHOWDOWN') s = script(s, [s.turnSeatId, draw], [s.turnSeatId, toss]);
+    while (s.phase === 'DRAW') s = script(s, [s.turnSeatId, draw], [s.turnSeatId, toss]);
+    s = run(s, null, timeout, NOW + 6000).nextState;
     expect(s.result!.winners).toEqual(winners);
   });
 
   it('reports every score', () => {
     let s = run(rig({ hands: [['KH', 'KS'], ['JOKER', '7D']] }), 's0', cambio).nextState;
-    s = script(s, ['s1', draw], ['s1', toss]);
+    s = run(script(s, ['s1', draw], ['s1', toss]), null, timeout, NOW + 6000).nextState;
     expect(s.result!.scores).toEqual({ s0: 9, s1: 7 });
   });
 });
@@ -308,7 +309,8 @@ describe('timeouts', () => {
     const next = run(s, null, timeout, NOW + 30_000).nextState;
     rejects(next, null, timeout, 'NOT_EXPIRED', NOW + 30_000);
     rejects(createRoom('m'), null, timeout, 'WRONG_PHASE', 1e15);
-    const over = script(rig({ hands: [['5H'], ['6H']] }), ['s0', cambio], ['s1', draw], ['s1', toss]);
+    const last = script(rig({ hands: [['5H'], ['6H']] }), ['s0', cambio], ['s1', draw], ['s1', toss]);
+    const over = run(last, null, timeout, NOW + 6000).nextState;
     rejects(over, null, timeout, 'WRONG_PHASE', 1e15);
   });
 });

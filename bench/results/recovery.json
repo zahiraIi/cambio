@@ -8,15 +8,15 @@
     40,
     40,
     40,
-    39
+    40
   ],
-  "commandsAccepted": 2765,
-  "duplicatesSent": 556,
-  "duplicatesAnswered": 511,
-  "repliesRecoveredAfterRestart": 53,
-  "reconnects": 796,
-  "timeouts": 40,
+  "commandsAccepted": 2951,
+  "duplicatesSent": 594,
+  "duplicatesAnswered": 554,
+  "repliesRecoveredAfterRestart": 0,
+  "reconnects": 800,
+  "timeouts": 73,
   "resultsReceived": 40,
   "resultsDeliveredMoreThanOnce": 0,
-  "seconds": 69
+  "seconds": 74
 }

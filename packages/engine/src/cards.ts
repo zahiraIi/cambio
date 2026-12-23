@@ -30,13 +30,14 @@ export function placeOnDiscard(draft: RoomState, card: Card): void {
   draft.discard.push(card);
 }
 
-/** A turn's discard. Opens a new snap window unless Cambio has been called. */
+/** Calling Cambio locks the caller's hand: its cards may be looked at, but not swapped or snapped. */
+export const isLocked = (state: RoomState, seatId: string): boolean => state.cambio?.callerSeatId === seatId;
+
+/** A turn's discard. Opens a new snap window. */
 export function discardCard(draft: RoomState, card: Card): void {
   placeOnDiscard(draft, card);
   draft.isDiscardLocked = false;
-  draft.snapWindow = draft.cambio
-    ? null
-    : { discardSeq: draft.seq, rank: card.rank, claimed: false };
+  draft.snapWindow = { discardSeq: draft.seq, rank: card.rank, claimed: false };
 }
 
 export function drawFromDeck(draft: RoomState, events: EngineEvent[], nowMs: number): Card {

@@ -30,7 +30,7 @@ export const seatOf = (view: SeatView, seatId: string) => view.seats.find((seat)
 export const mySeat = (view: SeatView) => seatOf(view, view.viewerSeatId);
 export const lookedAt = (view: SeatView): number => mySeat(view).slots.filter((slot) => slot?.knownByViewer).length;
 
-/** Nobody may swap cards with whoever called Cambio. */
+/** Nobody may swap or snap the cards of whoever called Cambio, who may not snap either. */
 const isLocked = (view: SeatView, seatId: string): boolean => view.cambio?.callerSeatId === seatId;
 
 const canTakeDiscard = (view: SeatView): boolean => view.discardTop?.canTake ?? false;
@@ -62,11 +62,12 @@ export function clickOn(view: SeatView, target: Target, chosen: SlotRef | null):
       if (isMyTurn && view.ability!.ability !== 'LOOKING') return abilityClick(view, { seatId, slotIndex }, chosen);
       break;
     case 'DRAW':
+    case 'LAST_SNAP':
       break;
     default:
       return null;
   }
-  if (!view.snap?.open) return null;
+  if (!view.snap?.open || isLocked(view, me) || isLocked(view, seatId)) return null;
   return {
     kind: 'move',
     isPrompted: false,
@@ -160,6 +161,8 @@ export function promptFor(view: SeatView, chosen: SlotRef | null): string {
       return view.give!.fromSeatId === view.viewerSeatId
         ? `Nice snap. Pick a card to give ${nameOf(view, view.give!.to.seatId)}`
         : `${nameOf(view, view.give!.fromSeatId)} is giving a card away`;
+    case 'LAST_SNAP':
+      return isLocked(view, view.viewerSeatId) ? 'Last chance for the others to snap' : 'Last chance to snap';
     case 'SHOWDOWN': {
       const names = view.result!.winners.map((id) => nameOf(view, id));
       const verb = names.length === 1 && names[0] !== 'You' ? 'wins' : 'win';
@@ -242,6 +245,7 @@ export const REASONS: Record<string, string> = {
   STALE_SEQ: 'The table changed just before that. Try again.',
   PLAY_PAUSED: 'Wait for the card to be given.',
   FINISH_DRAW_FIRST: 'Play your drawn card before you snap.',
+  HAND_LOCKED: 'That hand is locked, because its player called Cambio.',
   SNAP_PAUSED: 'Wrong card. Wait a moment before you snap again.',
   HAND_FULL: 'With 8 cards you get one guess for each discard.',
   UNAVAILABLE: 'The server couldn’t save that move. Try again.',
@@ -256,11 +260,12 @@ export function whyNot(view: SeatView | null, reason: string, log: MoveLogEntry[
 
 /** Tells the player that they can snap, or why they cannot. */
 export function snapHint(view: SeatView): string {
-  if (!view.snap?.open || !['DRAW', 'DECIDE', 'ABILITY'].includes(view.phase)) return '';
+  if (!view.snap?.open || !['DRAW', 'DECIDE', 'ABILITY', 'LAST_SNAP'].includes(view.phase)) return '';
+  if (isLocked(view, view.viewerSeatId)) return 'Your hand is locked';
   const isMyTurn = view.turnSeatId === view.viewerSeatId;
   if (view.drawn?.seatId === view.viewerSeatId) return 'You’ve drawn, so you can’t snap until you play that card';
   if (isMyTurn && view.phase === 'ABILITY' && view.ability!.ability !== 'LOOKING') return '';
   const rank = view.snap.rank === 'JOKER' ? 'joker' : view.snap.rank;
   const article = ['A', '8'].includes(rank) ? 'an' : 'a';
-  return `Snap open. Tap any card you think is ${article} ${rank}${isMyTurn && view.phase === 'DRAW' ? ', before you draw' : ''}`;
+  return `Snap open. Tap any card you think is ${article} ${rank}${isMyTurn && view.phase === 'DRAW' ? ', before you draw' : ''}${view.cambio ? `. ${nameOf(view, view.cambio.callerSeatId)}’s are locked` : ''}`;
 }

@@ -1,4 +1,4 @@
-import { drawFromDeck, endPeeksOn, findSeat, log, placeOnDiscard } from './cards.ts';
+import { drawFromDeck, endPeeksOn, findSeat, isLocked, log, placeOnDiscard } from './cards.ts';
 import type { CommandOf, EngineEvent, RejectReason } from './protocol.ts';
 import { endTurn, enterPhase, showdown } from './turns.ts';
 import type { RoomState, Seat, SlotRef } from './types.ts';
@@ -20,6 +20,7 @@ export function snapAttempt(
     return 'SNAP_REJECTED';
   }
   if (draft.drawn?.seatId === snapperId) return 'FINISH_DRAW_FIRST';
+  if (isLocked(draft, snapperId) || isLocked(draft, cmd.targetSeatId)) return 'HAND_LOCKED';
   const snapper = findSeat(draft, snapperId)!;
   const miss = draft.snapMisses?.[snapperId];
   if (miss && nowMs < miss.untilMs) return 'SNAP_PAUSED';
@@ -60,9 +61,9 @@ export function snapAttempt(
     };
     enterPhase(draft, 'GIVE', nowMs);
   } else if (cardCount(snapper) === 0) {
-    showdown(draft, events, nowMs, 'HAND_CLEARED', snapperId);
+    showdown(draft, events, nowMs, { reason: 'HAND_CLEARED', clearedSeatId: snapperId });
   } else {
-    endTurnIfAbilityCancelled(draft, events, nowMs);
+    moveOn(draft, events, nowMs);
   }
   return null;
 }
@@ -88,13 +89,13 @@ export function giveCard(
   cancelLookAt(draft, { seatId: from, slotIndex });
 
   if (cardCount(giver) === 0) {
-    showdown(draft, events, nowMs, 'HAND_CLEARED', from);
+    showdown(draft, events, nowMs, { reason: 'HAND_CLEARED', clearedSeatId: from });
     return null;
   }
   draft.give = null;
   draft.phase = resumePhase;
   draft.deadlineMs = nowMs + resumeRemainingMs;
-  endTurnIfAbilityCancelled(draft, events, nowMs);
+  moveOn(draft, events, nowMs);
   return null;
 }
 
@@ -116,6 +117,8 @@ function cancelLookAt(draft: RoomState, target: SlotRef): void {
   }
 }
 
-function endTurnIfAbilityCancelled(draft: RoomState, events: EngineEvent[], nowMs: number): void {
+/** A snap can end the turn it interrupted, or the match once every turn has been played. */
+function moveOn(draft: RoomState, events: EngineEvent[], nowMs: number): void {
   if (draft.phase === 'ABILITY' && !draft.ability) endTurn(draft, events, nowMs);
+  else if (draft.phase === 'LAST_SNAP') showdown(draft, events, nowMs, { reason: 'CAMBIO' });
 }

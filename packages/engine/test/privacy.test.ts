@@ -9,6 +9,9 @@ import {
 } from './helpers.ts';
 import { apply, randomMove, rngFrom, seedHex, startMatch, TIMEOUT } from './random.ts';
 
+/** Phases that only the clock ends. */
+const WAITS = ['INIT_PEEK', 'LAST_SNAP'];
+
 const HANDS = [['AH', '2H', '3H', '4H'], ['AD', '2D', '3D', '4D'], ['AS', '2S', '3S', '4S']];
 const draw = { type: 'DRAW_DECK' };
 const play = { type: 'DISCARD_DRAWN' };
@@ -73,7 +76,7 @@ describe('fog of war', () => {
       while (s.phase !== 'SHOWDOWN') {
         nowMs += Math.floor(rng() * 3000);
         const expired = nowMs >= s.deadlineMs!;
-        if (s.phase === 'INIT_PEEK') nowMs = s.deadlineMs!;
+        if (WAITS.includes(s.phase)) nowMs = s.deadlineMs!;
         const r = apply(s, expired ? TIMEOUT : randomMove(s, rng, { cambioFrom: 40, snapChance: 0.15 }), nowMs);
         if (!r.ok) throw new Error(`match ${n}: ${r.reason}`);
         s = r.nextState;
@@ -81,7 +84,7 @@ describe('fog of war', () => {
       }
       reshuffles += s.shuffleCount - 1;
     }
-    expect([...phases].sort()).toEqual(['ABILITY', 'DECIDE', 'DRAW', 'GIVE', 'INIT_PEEK', 'SHOWDOWN']);
+    expect([...phases].sort()).toEqual(['ABILITY', 'DECIDE', 'DRAW', 'GIVE', 'INIT_PEEK', 'LAST_SNAP', 'SHOWDOWN']);
     expect(reshuffles).toBeGreaterThan(0);
     expect(checks).toBeGreaterThan(10_000);
   });
@@ -157,7 +160,9 @@ describe('fog of war', () => {
   });
 
   it('reveals all at showdown', () => {
-    const end = script(rig({ hands: HANDS.slice(0, 2) }), ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', toss]);
+    const last = script(rig({ hands: HANDS.slice(0, 2) }), ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', toss]);
+    expect(projectForSeat(last, 's1', NOW).seats[0]!.slots.map((c) => label(c!.card))).toEqual(['-', '-', '-', '-']);
+    const end = run(last, null, { type: 'TIMEOUT' }, last.deadlineMs!).nextState;
     const view = projectForSeat(end, 's1', NOW);
     expect(view.seats[0]!.slots.map((c) => label(c!.card))).toEqual(HANDS[0]);
     expect(view.seed).toBe(SEED);
@@ -189,7 +194,7 @@ describe('events', () => {
       const rng = rngFrom(n);
       let s = startMatch({ seed: n, seats: 4 });
       while (s.phase !== 'SHOWDOWN') {
-        const nowMs = s.phase === 'INIT_PEEK' ? s.deadlineMs! : 10_000;
+        const nowMs = WAITS.includes(s.phase) ? s.deadlineMs! : 10_000;
         const r = apply(s, randomMove(s, rng, { cambioFrom: 20, snapChance: 0.15 }), nowMs);
         if (!r.ok) throw new Error(r.reason);
         const faceUp = [...r.nextState.discard, ...(r.nextState.drawn?.source === 'DISCARD' ? [r.nextState.drawn.card] : [])];
@@ -241,7 +246,7 @@ describe('view contents', () => {
           S2CSchema.parse(JSON.parse(JSON.stringify({ type: 'STATE_PATCH', seq: s.seq, view, events: [] })));
         }
         if (s.phase === 'SHOWDOWN') break;
-        const nowMs = s.phase === 'INIT_PEEK' ? s.deadlineMs! : 10_000;
+        const nowMs = WAITS.includes(s.phase) ? s.deadlineMs! : 10_000;
         const r = apply(s, randomMove(s, rng, { cambioFrom: 10, snapChance: 0.1 }), nowMs);
         if (!r.ok) throw new Error(r.reason);
         s = r.nextState;

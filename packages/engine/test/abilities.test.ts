@@ -142,7 +142,7 @@ describe('abilities', () => {
 
     it('so a blind swap with nobody left to swap with is skipped', () => {
       const s = calledThen('JC', HANDS.slice(0, 2));
-      expect(s.phase).toBe('SHOWDOWN');
+      expect(s).toMatchObject({ phase: 'LAST_SNAP', ability: null });
       expect(hand(s, 's0')).toEqual(HANDS[0]);
     });
 

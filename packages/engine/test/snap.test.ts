@@ -154,7 +154,6 @@ describe('rejected snaps', () => {
     const s = opened();
     const stacked = run(s, 's2', snap(s, 's2', 0)).nextState;
     rejects(stacked, 's1', { type: 'DRAW_DISCARD' }, 'INVALID_TARGET');
-    // A Cambio call clears the snap window, but not this.
     const called = run(stacked, 's1', { type: 'CALL_CAMBIO' }).nextState;
     rejects(called, 's2', { type: 'DRAW_DISCARD' }, 'INVALID_TARGET');
     const next = script(stacked, ['s1', draw], ['s1', toss]);
@@ -172,13 +171,56 @@ describe('rejected snaps', () => {
     expect(run(next, 's2', snap(next, 's2', 0)).nextState.snapWindow!.claimed).toBe(true);
   });
 
-  it('rejects after Cambio', () => {
-    const s = opened();
-    const inFlight = snap(s, 's2', 0);
-    const called = run(s, 's1', { type: 'CALL_CAMBIO' }).nextState;
-    rejects(called, 's2', inFlight, 'SNAP_REJECTED');
-    const later = script(called, ['s2', draw], ['s2', toss]);
-    rejects(later, 's1', { ...snap(later, 's1', 0), discardSeq: later.seq }, 'SNAP_REJECTED');
+  describe('once Cambio is called', () => {
+    const called = (deck: string[] = []) => run(opened(FIVES, deck), 's1', { type: 'CALL_CAMBIO' }).nextState;
+
+    it('goes on for everyone but the caller, whose hand is locked', () => {
+      const s = called();
+      expect(run(s, 's2', snap(s, 's2', 0)).nextState.snapWindow!.claimed).toBe(true);
+      rejects(s, 's1', snap(s, 's1', 0), 'HAND_LOCKED');
+      rejects(s, 's1', snap(s, 's2', 0), 'HAND_LOCKED');
+      // Wrong or right, it costs nothing to try.
+      rejects(s, 's2', snap(s, 's1', 0), 'HAND_LOCKED');
+      rejects(s, 's2', snap(s, 's1', 1), 'HAND_LOCKED');
+    });
+
+    /** Everyone has had their last turn, and s0 has just discarded the 2 of clubs. */
+    const last = () => script(called(['2C', '9S']), ['s2', draw], ['s2', toss], ['s0', draw], ['s0', toss]);
+
+    it('leaves time to snap the very last discard', () => {
+      const s = last();
+      expect(s).toMatchObject({ phase: 'LAST_SNAP', turnSeatId: null, deadlineMs: NOW + 6000, result: null });
+      rejects(s, 's0', draw, 'WRONG_PHASE');
+      rejects(s, null, { type: 'TIMEOUT' }, 'NOT_EXPIRED', NOW + 5999);
+      const done = run(s, null, { type: 'TIMEOUT' }, NOW + 6000);
+      expect(done.nextState).toMatchObject({ phase: 'SHOWDOWN', result: { reason: 'CAMBIO' } });
+      expect(entries(done)).toMatchObject([{ type: 'SHOWDOWN', timedOut: true }]);
+    });
+
+    it('counts a snap of the last discard, and ends once it is settled', () => {
+      const s = last();
+      const own = run(s, 's0', snap(s, 's0', 1), NOW + 3000).nextState;
+      expect(own).toMatchObject({ phase: 'SHOWDOWN', result: { reason: 'CAMBIO', scores: { s0: 12, s2: 14 } } });
+      const giving = run(s, 's0', snap(s, 's2', 1), NOW + 3000).nextState;
+      expect(giving.phase).toBe('GIVE');
+      const given = run(giving, 's0', give(0), NOW + 4000).nextState;
+      expect(given).toMatchObject({ phase: 'SHOWDOWN', result: { scores: { s0: 9, s2: 17 } } });
+    });
+
+    it('does not end early for a wrong snap', () => {
+      const s = last();
+      const r = run(s, 's0', snap(s, 's0', 0), NOW + 1000).nextState;
+      expect(r).toMatchObject({ phase: 'LAST_SNAP', deadlineMs: NOW + 6000 });
+      expect(hand(r, 's0')).toHaveLength(5);
+      expect(run(r, 's2', snap(r, 's2', 1), NOW + 2000).nextState.phase).toBe('SHOWDOWN');
+    });
+
+    it('does not wait when the last discard was already snapped', () => {
+      const s = script(called(['JC', '9S']), ['s2', draw], ['s2', toss], ['s0', draw], ['s0', play]);
+      seatOf(s, 's2').slots[1]!.rank = 'J';
+      const snapped = run(s, 's2', snap(s, 's2', 1)).nextState;
+      expect(run(snapped, 's0', { type: 'DECLINE_ABILITY' }).nextState.phase).toBe('SHOWDOWN');
+    });
   });
 
   it('rejects on the opening discard and outside play', () => {

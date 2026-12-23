@@ -36,7 +36,11 @@ export interface Seat {
   slots: (Card | null)[];
 }
 
-export type Phase = 'LOBBY' | 'INIT_PEEK' | 'DRAW' | 'DECIDE' | 'ABILITY' | 'GIVE' | 'SHOWDOWN';
+export type Phase =
+  | 'LOBBY' | 'INIT_PEEK' | 'DRAW' | 'DECIDE' | 'ABILITY' | 'GIVE'
+  /** Every turn has been played, and the final discard can still be snapped. */
+  | 'LAST_SNAP'
+  | 'SHOWDOWN';
 
 export type AbilityKind =
   | 'PEEK_SELF' | 'PEEK_OPP' | 'BLIND_SWAP' | 'BLACK_KING_PEEK' | 'BLACK_KING_SWAP'
@@ -106,5 +110,7 @@ export const DECIDE_MS = 30_000;
 export const ABILITY_MS = 15_000;
 /** How long a wrong snap stops that player from trying another, so a slip costs only one card. */
 export const SNAP_PAUSE_MS = 3_000;
+/** How long the final discard can be snapped before all cards are turned over. */
+export const LAST_SNAP_MS = 6_000;
 export const GIVE_MS = 10_000;
 export const ABILITY_PEEK_MS = 5_000;

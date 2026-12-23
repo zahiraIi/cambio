@@ -21,12 +21,15 @@ async function leave(code: string, c: TestClient): Promise<void> {
   c.socket.close(1000);
   await until(async () => viewerSeatId in (await readRecord(code)).awaySinceMs);
 }
-/** Ends a match by letting the last turn after a Cambio call time out. */
+/** Ends a match by letting the last chance to snap after a Cambio call run out. */
 async function finish(code: string, webApiUrl: string): Promise<void> {
   await inside(code, (room) => {
     room.env = { ...room.env, WEB_API_URL: webApiUrl };
   });
-  await setState(code, (s) => ({ ...playUntil(s, 'DRAW'), cambio: { callerSeatId: s.seats[1]!.seatId, turnsLeft: 1 }, deadlineMs: START }));
+  await setState(code, (s) => ({
+    ...playUntil(s, 'DRAW'), phase: 'LAST_SNAP', turnSeatId: null, deadlineMs: START,
+    cambio: { callerSeatId: s.seats[1]!.seatId, turnsLeft: 0 },
+  }));
   await setClock(code, START);
   await inside(code, (_room, ctx) => ctx.storage.setAlarm(START));
 }

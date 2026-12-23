@@ -47,7 +47,7 @@ export function playUntil(start: RoomState, phase: Phase): RoomState {
     const turn = s.turnSeatId;
     const actor = s.seats.find((x) => x.seatId === (s.give?.from ?? turn));
     const own = actor?.slots.findIndex((c) => c) ?? 0;
-    if (s.phase === 'INIT_PEEK') s = step(s, null, { type: 'TIMEOUT' }, s.deadlineMs!);
+    if (s.phase === 'INIT_PEEK' || s.phase === 'LAST_SNAP') s = step(s, null, { type: 'TIMEOUT' }, s.deadlineMs!);
     else if (s.phase === 'GIVE') s = step(s, s.give!.from, { type: 'GIVE_CARD', ownSlotIndex: own }, now);
     else if (s.phase === 'ABILITY') s = step(s, turn, { type: 'DECLINE_ABILITY' }, now);
     else if (s.phase === 'DECIDE') s = step(s, turn, { type: 'DISCARD_DRAWN', useAbility: phase === 'ABILITY' }, now);

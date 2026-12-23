@@ -31,8 +31,8 @@ function playMatch(seed: number, difficulties: Difficulty[]): RoomState {
     if (i > 5000) throw new Error(`match ${seed} did not finish`);
     nowMs += 1000;
     const picked = s.phase === 'INIT_PEEK' && s.peeks.length === s.seats.length * 2;
-    if (picked) nowMs = s.deadlineMs!;
-    const move = picked ? TIMEOUT : bots.next(s, nowMs);
+    const move = picked ? TIMEOUT : bots.next(s, nowMs) ?? (s.phase === 'LAST_SNAP' ? TIMEOUT : null);
+    if (move === TIMEOUT) nowMs = s.deadlineMs!;
     if (!move) throw new Error(`match ${seed}: no bot will act in ${s.phase}`);
     s = mustApply(s, move, nowMs);
     bots.observe(s, nowMs);
@@ -164,6 +164,16 @@ describe('bot turns', () => {
 });
 
 describe('bot snaps', () => {
+  it('respect a locked hand, and take the last chance', () => {
+    const called = script(rig({ hands: [['5H', '9H'], ['5D', '2D']], deck: ['5C'] }),
+      ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', toss]);
+    expect(called.phase).toBe('LAST_SNAP');
+    expect(decideSnap(projectForSeat(called, 's0', NOW), knows(called, ['s0', 0]), 'tactical', () => 0.9)).toBeNull();
+    expect(decideSnap(projectForSeat(called, 's1', NOW), knows(called, ['s0', 0]), 'tactical', () => 0.9)).toBeNull();
+    expect(decideSnap(projectForSeat(called, 's1', NOW), knows(called, ['s1', 0]), 'tactical', () => 0.9))
+      .toMatchObject({ targetSeatId: 's1', targetSlotIndex: 0 });
+  });
+
   const s = script(rig({ hands: [['5H', '9H'], ['5D', '2D']], deck: ['5C'] }), ['s0', draw], ['s0', toss]);
 
   it('snaps only remembered cards', () => {

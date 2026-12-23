@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import type { BotAction, BotMemory, MoveLogEntry, S2C, SeatView } from '@cambio/engine';
-import { decideSnap, decideTurn, observe, S2CSchema } from '@cambio/engine';
+import { DRAW_MS, decideSnap, decideTurn, observe, S2CSchema } from '@cambio/engine';
 import { gameToken } from './token.ts';
 
 const MATCHES = 40;
@@ -117,6 +117,8 @@ class Match {
   readonly timeouts = new Set<number>();
   readonly problems: string[] = [];
   final: SeatView | null = null;
+  private readonly looks = new Map<number, number>();
+  private readonly turnsBegan = new Map<number, number>();
   readonly name: string;
   readonly code: string;
 
@@ -131,6 +133,17 @@ class Match {
     }
   }
 
+  /** A look at a card that runs out leaves nothing in the public log, but the server's own times show it. */
+  watch(view: SeatView): void {
+    if (view.ability?.ability === 'LOOKING') this.looks.set(view.seq, view.deadlineMs!);
+    if (view.phase === 'DRAW') this.turnsBegan.set(view.seq, view.deadlineMs! - DRAW_MS);
+  }
+
+  private lookRanOut(seq: number): boolean {
+    const [until, next] = [this.looks.get(seq - 1), this.turnsBegan.get(seq)];
+    return until !== undefined && next !== undefined && next >= until;
+  }
+
   claim(seq: number, clientCmdId: string): void {
     const owner = this.claimed.get(seq);
     if (owner && owner !== clientCmdId) this.problems.push(`seq ${seq} belongs to two commands`);
@@ -141,6 +154,7 @@ class Match {
     if (!this.final) return [...this.problems, 'did not finish'];
     const { seq: last, matchId } = this.final;
     for (let seq = 1; seq <= last; seq++) {
+      if (!this.claimed.has(seq) && this.lookRanOut(seq)) this.timeouts.add(seq);
       if (this.claimed.has(seq) === this.timeouts.has(seq)) {
         this.problems.push(`seq ${seq} has ${this.claimed.has(seq) ? 'two causes' : 'no known cause'}`);
       }
@@ -261,6 +275,7 @@ class Player {
       this.match.problems.push(`${this.name} saw seq go from ${this.view.seq} back to ${message.seq}`);
     }
     this.view = message.view;
+    this.match.watch(message.view);
     this.memory = observe(this.memory, message.view, 'tactical', Math.random);
     this.match.read(message.type === 'STATE_PATCH' ? message.events : message.recentLog);
   }

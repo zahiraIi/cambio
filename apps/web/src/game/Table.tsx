@@ -278,6 +278,9 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
           <p className="hint">
             {!isConnected ? 'Connection lost. Reconnecting' : note ?? (view ? snapHint(view) : '')}
           </p>
+          {view?.phase === 'LAST_SNAP' && (
+            <span className="wait" style={{ animationDuration: `${Math.max(0, view.deadlineMs! - Date.now())}ms` }} />
+          )}
         </div>
         <div className="buttons">
           {view && buttonsFor(view).map(({ text, move, isMain }) => (
