@@ -66,6 +66,28 @@ group('clicks', () => {
     expect(clickOn(see(stacked, 'ben'), { kind: 'discard' }, null)).toBeNull();
   });
 
+  it('leave the hand of whoever called Cambio alone', () => {
+    const lastTurn = (rank: string, players = 3) => {
+      let s = step(createRoom('m'), 'ana', { type: 'JOIN_SEAT' });
+      for (const name of ['ben', 'cat'].slice(0, players - 1)) s = step(s, name, { type: 'JOIN_SEAT' });
+      s = step(s, 'ana', { type: 'START_GAME' });
+      s = step(step(s, null, { type: 'TIMEOUT' }, s.deadlineMs!), 'ana', { type: 'CALL_CAMBIO' });
+      s = structuredClone(s);
+      Object.assign(s.deck.at(-1)!, { rank, suit: 'S' });
+      return click(s, 'ben', { kind: 'deck' });
+    };
+    const texts = (s: RoomState) => buttonsFor(see(s, 'ben')).map((b) => b.text);
+    const swapping = step(lastTurn('J'), 'ben', { type: 'DISCARD_DRAWN' });
+    expect(clickOn(see(swapping, 'ben'), slot('ana', 0), null)).toBeNull();
+    expect(clickOn(see(swapping, 'ben'), slot('ana', 0), { seatId: 'ben', slotIndex: 0 })).toBeNull();
+    expect(clickOn(see(swapping, 'ben'), slot('cat', 0), null)).toMatchObject({ kind: 'choose' });
+    expect(promptFor(see(swapping, 'ben'), null)).toBe('Pick one of your cards and one of theirs to swap. ana’s are locked');
+    // With nobody else to swap with, the button must not promise a swap.
+    expect(texts(lastTurn('J'))).toEqual(['Discard and blind swap', 'Just discard']);
+    expect(texts(lastTurn('J', 2))).toEqual(['Discard']);
+    expect(texts(lastTurn('K', 2))).toEqual(['Discard and peek at theirs', 'Just discard']);
+  });
+
   it('swap a drawn card in, never into someone else’s hand', () => {
     const s = drawing('2', 'H');
     expect(clickOn(see(s), slot('ben', 0), null)).toBeNull();

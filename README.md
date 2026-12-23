@@ -54,7 +54,7 @@ When a card is discarded, anyone can throw away a card of the same rank, even ou
 
 ### Winning
 
-Call Cambio at the start of your turn, instead of taking a card. Everyone else gets one more turn, with no more snapping, then all cards are turned over. The lowest total wins, but the caller loses ties.
+Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap cards with you, though they can still look. Everyone else gets one more turn, with no more snapping, then all cards are turned over. The lowest total wins, but the caller loses ties.
 
 Get rid of your last card and you win at once.
 

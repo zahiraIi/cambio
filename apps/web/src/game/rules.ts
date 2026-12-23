@@ -8,13 +8,13 @@ export const suitSign = (card: CardFace): string => SUITS[card.suit];
 export const isRed = (card: CardFace): boolean => card.suit === 'H' || card.suit === 'D';
 export const cardName = (card: CardFace): string => (card.rank === 'JOKER' ? 'Joker' : card.rank + SUITS[card.suit]);
 
-/** What discarding this card from the deck lets you do. */
-export function powerOf(card: CardFace): string | null {
+/** What discarding this card from the deck lets you do. Hands may all be locked against swaps. */
+function powerOf(card: CardFace, canSwap: boolean): string | null {
   switch (card.rank) {
     case '7': case '8': return 'peek at theirs';
     case '9': case '10': return 'peek at your own';
-    case 'J': case 'Q': return 'blind swap';
-    case 'K': return isRed(card) ? null : 'peek and swap';
+    case 'J': case 'Q': return canSwap ? 'blind swap' : null;
+    case 'K': return isRed(card) ? null : canSwap ? 'peek and swap' : 'peek at theirs';
     default: return null;
   }
 }
@@ -29,6 +29,9 @@ export type Click =
 export const seatOf = (view: SeatView, seatId: string) => view.seats.find((seat) => seat.seatId === seatId)!;
 export const mySeat = (view: SeatView) => seatOf(view, view.viewerSeatId);
 export const lookedAt = (view: SeatView): number => mySeat(view).slots.filter((slot) => slot?.knownByViewer).length;
+
+/** Nobody may swap cards with whoever called Cambio. */
+const isLocked = (view: SeatView, seatId: string): boolean => view.cambio?.callerSeatId === seatId;
 
 const canTakeDiscard = (view: SeatView): boolean => view.discardTop?.canTake ?? false;
 
@@ -87,6 +90,7 @@ function abilityClick(view: SeatView, slot: SlotRef, chosen: SlotRef | null): Cl
   });
   if (ability === 'BLACK_KING_SWAP') return isMine ? use(validTargets[0]!, slot.slotIndex) : null;
   if (ability === 'BLIND_SWAP') {
+    if (isLocked(view, slot.seatId)) return null;
     if (!chosen || (chosen.seatId === view.viewerSeatId) === isMine) return { kind: 'choose', slot };
     return isMine ? use(chosen, slot.slotIndex) : use(slot, chosen.slotIndex);
   }
@@ -100,7 +104,7 @@ export function buttonsFor(view: SeatView): Button[] {
   if (view.phase === 'DRAW' && !view.cambio) return [{ text: 'Call Cambio', move: { type: 'CALL_CAMBIO' } }];
   if (view.phase === 'DECIDE') {
     const { source, card } = view.drawn!;
-    const power = source === 'DECK' && card ? powerOf(card) : null;
+    const power = source === 'DECK' && card ? powerOf(card, view.seats.some((seat) => seat.seatId !== view.viewerSeatId && !isLocked(view, seat.seatId))) : null;
     const discard: Button = {
       text: power ? 'Just discard' : 'Discard', move: { type: 'DISCARD_DRAWN', useAbility: false },
     };
@@ -148,6 +152,9 @@ export function promptFor(view: SeatView, chosen: SlotRef | null): string {
     case 'ABILITY':
       if (!isMyTurn) return `${who} is ${view.ability!.ability === 'LOOKING' ? 'looking at a card' : 'using a power'}`;
       if (chosen) return chosen.seatId === view.viewerSeatId ? 'Now pick one of theirs' : 'Now pick one of yours';
+      if (view.cambio && view.ability!.ability === 'BLIND_SWAP') {
+        return `${ABILITY_PROMPTS.BLIND_SWAP}. ${nameOf(view, view.cambio.callerSeatId)}’s are locked`;
+      }
       return ABILITY_PROMPTS[view.ability!.ability];
     case 'GIVE':
       return view.give!.fromSeatId === view.viewerSeatId

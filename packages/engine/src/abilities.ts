@@ -25,6 +25,9 @@ export function abilityFor(card: CardFace): AbilityKind | null {
 const occupied = (seat: Seat): SlotRef[] =>
   seat.slots.flatMap((card, slotIndex) => (card ? [{ seatId: seat.seatId, slotIndex }] : []));
 
+/** Calling Cambio locks the caller's hand: its cards may be looked at, but not swapped. */
+const isLocked = (state: RoomState, seatId: string): boolean => state.cambio?.callerSeatId === seatId;
+
 /** Slots the pending ability may target. */
 export function validTargets(state: RoomState): SlotRef[] {
   if (!state.ability) return [];
@@ -34,6 +37,7 @@ export function validTargets(state: RoomState): SlotRef[] {
   const wantsOwn = kind === 'PEEK_SELF';
   return state.seats
     .filter((seat) => (seat.seatId === state.turnSeatId) === wantsOwn)
+    .filter((seat) => kind !== 'BLIND_SWAP' || !isLocked(state, seat.seatId))
     .flatMap(occupied);
 }
 
@@ -66,7 +70,7 @@ export function useAbilityTarget(
   }
 
   peek(draft, target, nowMs, events);
-  if (kind === 'BLACK_KING_PEEK') {
+  if (kind === 'BLACK_KING_PEEK' && !isLocked(draft, target.seatId)) {
     draft.ability = { kind: 'BLACK_KING_SWAP', lookedAt: target };
     enterPhase(draft, 'ABILITY', nowMs);
   } else {

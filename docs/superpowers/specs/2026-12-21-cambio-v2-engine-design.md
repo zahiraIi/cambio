@@ -58,7 +58,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 
 ### Ending
 
-- Cambio: every other seat gets one final turn, then showdown. The caller's hand stays hidden until then, and can still be affected by abilities.
+- Cambio: every other seat gets one final turn, then showdown. The caller's hand stays hidden until then and is locked: abilities may look at its cards but not swap them. A black king used on it only looks, and a blind swap with no other hand to target is skipped. (Until 2026-12-22 abilities could swap it.)
 - Lowest total wins. A tie involving the caller goes to the non-callers; tied non-callers share the win.
 - Emptying your hand wins immediately, unless you are owed a card from an opponent's snap.
 - An empty deck is refilled by reshuffling the discard pile except its top card.

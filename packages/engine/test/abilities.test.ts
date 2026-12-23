@@ -119,11 +119,38 @@ describe('abilities', () => {
     expect(r.nextState).toMatchObject({ phase: 'DRAW', turnSeatId: 's1' });
   });
 
-  it("works on the caller's hand", () => {
-    const s = rig({ hands: HANDS.slice(0, 2), deck: ['JC'] });
-    const end = script(s, ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', play], ['s1', use('s0', 0, 3)]);
-    expect(end.phase).toBe('SHOWDOWN');
-    expect(hand(end, 's0')[0]).toBe('4D');
+  describe("once Cambio is called, the caller's hand is locked", () => {
+    /** s0 has called, and s1 has just discarded `card` for its ability. */
+    const calledThen = (card: string, hands = HANDS) => script(rig({ hands, deck: [card] }),
+      ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', play]);
+
+    it('against a blind swap, which still works on everyone else', () => {
+      const s = calledThen('JC');
+      expect(validTargets(s).map((t) => t.seatId)).toEqual(['s2', 's2', 's2', 's2']);
+      rejects(s, 's1', use('s0', 0, 3), 'INVALID_TARGET');
+      expect(hand(run(s, 's1', use('s2', 0, 3)).nextState, 's1')).toEqual(['AD', '2D', '3D', 'AS']);
+    });
+
+    it('against a black king, which may only look at it', () => {
+      const s = calledThen('KC');
+      const looking = run(s, 's1', use('s0', 0));
+      expect(peeks(looking)).toMatchObject([{ audience: 's1', card: face('AH') }]);
+      expect(looking.nextState.ability!.kind).toBe('LOOKING');
+      rejects(looking.nextState, 's1', use('s0', 0, 3), 'INVALID_TARGET');
+      expect(run(s, 's1', use('s2', 0)).nextState.ability!.kind).toBe('BLACK_KING_SWAP');
+    });
+
+    it('so a blind swap with nobody left to swap with is skipped', () => {
+      const s = calledThen('JC', HANDS.slice(0, 2));
+      expect(s.phase).toBe('SHOWDOWN');
+      expect(hand(s, 's0')).toEqual(HANDS[0]);
+    });
+
+    it('while the others can still swap in what they draw', () => {
+      const s = script(rig({ hands: HANDS, deck: ['KH'] }),
+        ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 3 }]);
+      expect(hand(s, 's1')).toEqual(['AD', '2D', '3D', 'KH']);
+    });
   });
 
   it('turns a looked-at card face down before the next turn', () => {

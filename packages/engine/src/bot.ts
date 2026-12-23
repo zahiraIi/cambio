@@ -116,6 +116,7 @@ function decideAbility(
     ...(ownSlotIndex !== undefined && { ownSlotIndex }),
   });
   const decline: BotAction = { type: 'DECLINE_ABILITY' };
+  const swappable = others.filter((slot) => slot.seatId !== view.cambio?.callerSeatId);
   const unknownIn = (slots: KnownSlot[]) => slots.find((slot) => !slot.face);
 
   switch (view.ability!.ability) {
@@ -129,12 +130,14 @@ function decideAbility(
       const slot = unknownIn(others);
       return slot ? target(slot) : decline;
     }
-    case 'BLACK_KING_PEEK':
-      return target(unknownIn(others) ?? lowest(others)!);
+    case 'BLACK_KING_PEEK': {
+      const slot = unknownIn(swappable) ?? lowest(swappable);
+      return slot ? target(slot) : decline;
+    }
     case 'BLIND_SWAP': {
       const bad = highest(own.filter((slot) => slot.face));
-      const best = lowest(others)!;
-      return bad && bad.value > UNKNOWN_VALUE && best.value < bad.value
+      const best = lowest(swappable);
+      return bad && best && bad.value > UNKNOWN_VALUE && best.value < bad.value
         ? target(best, bad.slotIndex)
         : decline;
     }

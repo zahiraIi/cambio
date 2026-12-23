@@ -150,6 +150,14 @@ describe('bot turns', () => {
     expect(turn(bad, 's0', knows(bad, ['s0', 1], ['s1', 1]))).toEqual({ type: 'DECLINE_ABILITY' });
   });
 
+  it("leaves a Cambio caller's locked hand alone", () => {
+    const called = (card: string) => script(rig({ hands: [['AH', 'KH'], ['9H', '9C'], ['2D', '5D']], deck: [card] }),
+      ['s0', { type: 'CALL_CAMBIO' }], ['s1', draw], ['s1', play]);
+    const jack = called('JC');
+    expect(turn(jack, 's1', knows(jack, ['s0', 1], ['s1', 0], ['s2', 0]))).toMatchObject({ targetSeatId: 's2' });
+    expect(turn(called('KC'), 's1', {})).toMatchObject({ targetSeatId: 's2' });
+  });
+
   it('waits when it is not its turn', () => {
     expect(turn(rig({ hands }), 's1', {})).toBeNull();
   });

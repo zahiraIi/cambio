@@ -1,4 +1,4 @@
-import { abilityFor, declineAbility, useAbilityTarget } from './abilities.ts';
+import { abilityFor, declineAbility, useAbilityTarget, validTargets } from './abilities.ts';
 import { discardCard, drawFromDeck, findSeat, log, markKnown } from './cards.ts';
 import { buildDeck, hashSeed, shuffleCards } from './deck.ts';
 import type { CommandOf, EngineCommand, EngineEvent, RejectReason } from './protocol.ts';
@@ -265,10 +265,12 @@ function discardDrawn(
     ...(timedOut && { timedOut }),
   });
   const kind = useAbility && source === 'DECK' ? abilityFor(card) : null;
-  if (kind) {
-    draft.ability = { kind, lookedAt: null };
+  draft.ability = kind && { kind, lookedAt: null };
+  // A blind swap has no targets when the only other hand is locked.
+  if (validTargets(draft).length > 0) {
     enterPhase(draft, 'ABILITY', nowMs);
   } else {
+    draft.ability = null;
     endTurn(draft, events, nowMs);
   }
   return null;
