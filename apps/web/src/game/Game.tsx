@@ -6,6 +6,7 @@ import { Face } from '../account/Face.tsx';
 import type { Me } from '../cosmetics.ts';
 import { tableCode } from '../table-code.ts';
 import { createRoom, type GameOptions } from './connection.ts';
+import { RulesButton } from './RulesSheet.tsx';
 import { Table } from './Table.tsx';
 
 /** `start` is set only for a new game against bots. */
@@ -87,6 +88,7 @@ export function Game({ me, table }: { me: Me; table?: string }) {
   };
   return (
     <main className="setup">
+      <div className="corner"><RulesButton className="quiet" /></div>
       <Link className="who" href="/profile"><span className="mini-face"><Face {...me.avatarConfig} /></span>{me.username}</Link>
       <div className="fan" aria-hidden="true">
         {['7♣', 'K♥', 'A♠'].map((card) => <span key={card} className={card.includes('♥') ? 'red' : ''}>{card}</span>)}

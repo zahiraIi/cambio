@@ -58,6 +58,24 @@ button { cursor: pointer; touch-action: manipulation; }
 .waiting .options label { flex: 1; display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .waiting select { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: inherit; font: inherit; }
 
+.corner { position: absolute; top: 18px; left: 12px; }
+
+/* Rules */
+.rules { width: min(560px, calc(100vw - 24px)); max-height: min(760px, calc(100dvh - 24px)); padding: 0; border: 0; border-radius: 16px; background: var(--panel); color: var(--ink); box-shadow: 0 24px 80px #000c; overflow: auto; overscroll-behavior: contain; }
+.rules::backdrop { background: #000a; }
+.rules > div { padding: 0 24px 24px; }
+.rules > div > header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; margin: 0 -24px; padding: 14px 12px 10px 24px; background: var(--panel); }
+.rules h2 { margin: 0; font-size: 24px; }
+.rules h3 { margin: 22px 0 6px; font-size: 18px; }
+.rules p { margin: 0 0 8px; }
+.rules .note { color: var(--gold); }
+.rules ol, .rules ul { margin: 0 0 8px; padding-left: 22px; }
+.rules li { padding: 2px 0; }
+.rules dl { margin: 0; }
+.rules dl div { display: flex; gap: 16px; padding: 7px 0; border-top: 1px solid var(--raised); }
+.rules dt { width: 120px; flex: none; font-weight: 700; }
+.rules dd { margin: 0; color: var(--soft); }
+
 /* Game frame */
 .game { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
 .game header { display: flex; gap: 4px; align-items: center; padding: 8px 16px; }
@@ -77,8 +95,6 @@ button { cursor: pointer; touch-action: manipulation; }
 .game aside ol { margin: 0 0 12px; padding: 0; list-style: none; font-size: 14px; color: var(--soft); }
 .game aside li { padding: 4px 0; }
 .game aside li.mine { color: var(--ink); }
-.game aside details { font-size: 14px; color: var(--soft); }
-.game aside summary { color: var(--ink); font-weight: 700; cursor: pointer; }
 
 /* Table */
 .stage { position: absolute; flex: none; }

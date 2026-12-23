@@ -9,6 +9,7 @@ import { CARD, type Layout, project, slotPlace, TALL, WIDE } from './layout.ts';
 import {
   alertFor, buttonsFor, clickOn, describe, hostOf, type Move, nameOf, promptFor, REASONS, tagFor, type Target, type Tone,
 } from './rules.ts';
+import { RulesButton } from './RulesSheet.tsx';
 import { Scene } from './scene.ts';
 import { WaitingRoom } from './WaitingRoom.tsx';
 
@@ -215,6 +216,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       <header>
         <strong className="logo">Cambio</strong>
         {!isWaiting && <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>}
+        <RulesButton className="quiet" isPlaying={!isWaiting} />
         <button className="quiet" onClick={quit}>Leave</button>
       </header>
 
@@ -264,15 +266,6 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
             {log.map((entry, i) => ({ text: describe(view, entry), entry, i })).filter(({ text }) => text).reverse()
               .map(({ text, entry, i }) => <li key={i} className={entry.seatId === view.viewerSeatId ? 'mine' : ''}>{text}</li>)}
           </ol>
-          <details>
-            <summary>How to play</summary>
-            <p>The lowest total wins. Joker 0, ace 1, jack and queen 10, black king 10, red king −1.</p>
-            <p>Take a card, then swap it into your hand or discard it. When you think you’re lowest, call Cambio instead: everyone else gets one more turn.</p>
-            <p>Nobody can take the burn card, which is the one turned up at the start, or a card that was snapped onto the pile.</p>
-            <p>Discarding straight from the deck can use a power. 7 and 8 look at someone else’s card, 9 and 10 at your own. Jack and queen swap two cards unseen. A black king looks, then may swap.</p>
-            <p>After any discard, click a card of the same rank to snap it away. Get it wrong and you take a penalty card. Snap someone else’s and you give them one of yours.</p>
-            <p>A small dot marks a card you’ve seen.</p>
-          </details>
         </aside>
       )}
     </main>
