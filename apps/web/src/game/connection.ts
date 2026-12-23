@@ -6,7 +6,6 @@ const SERVER = process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:8787';
 const FINAL_CODES = [4401, 4403, 4404, 4410];
 const MAX_RETRY_MS = 5000;
 
-export interface Player { id: string; name: string }
 export interface GameOptions { bots: number; skill: 'casual' | 'tactical'; jokers: boolean }
 export interface Handlers {
   onView: (view: SeatView, events: MoveLogEntry[], isSnapshot: boolean) => void;
@@ -16,16 +15,20 @@ export interface Handlers {
   onEnded: (reason: string) => void;
 }
 
-/** A token from the local development route. The accounts service will issue these later. */
-async function fetchToken({ id, name }: Player): Promise<string> {
-  const response = await fetch(`/api/dev-token?${new URLSearchParams({ id, name })}`);
-  if (!response.ok) throw new Error('Sign-in is not available here yet');
+class SignedOutError extends Error {
+  override message = 'You’ve been signed out. Refresh the page to sign in again.';
+}
+
+async function fetchToken(): Promise<string> {
+  const response = await fetch('/api/game-token', { method: 'POST' });
+  if (response.status === 401) throw new SignedOutError();
+  if (!response.ok) throw new Error('Try again in a moment.');
   return response.text();
 }
 
-export async function createRoom(player: Player, jokers: boolean): Promise<string> {
+export async function createRoom(jokers: boolean): Promise<string> {
   const response = await fetch(`${SERVER}/rooms`, {
-    method: 'POST', headers: { Authorization: `Bearer ${await fetchToken(player)}` }, body: JSON.stringify({ jokers }),
+    method: 'POST', headers: { Authorization: `Bearer ${await fetchToken()}` }, body: JSON.stringify({ jokers }),
   });
   if (!response.ok) throw new Error(await response.text());
   return (await response.json() as { roomCode: string }).roomCode;
@@ -40,7 +43,7 @@ export class Connection {
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    private readonly room: string, private readonly player: Player,
+    private readonly room: string,
     /** Set when opening a new room: takes a seat, then starts. */
     private start: GameOptions | null, private readonly handlers: Handlers,
   ) {
@@ -63,8 +66,9 @@ export class Connection {
   private async open(): Promise<void> {
     let token: string;
     try {
-      token = await fetchToken(this.player);
-    } catch {
+      token = await fetchToken();
+    } catch (error) {
+      if (error instanceof SignedOutError) return this.handlers.onEnded(error.message);
       return this.retry();
     }
     if (this.isClosed) return;

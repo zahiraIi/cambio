@@ -2,8 +2,9 @@
 
 import type { MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Me, themeOf } from '../cosmetics.ts';
 import { Avatar } from './Avatar.tsx';
-import { Connection, type GameOptions, type Player } from './connection.ts';
+import { Connection, type GameOptions } from './connection.ts';
 import { CARD, type Layout, project, slotPlace, TALL, WIDE } from './layout.ts';
 import {
   alertFor, buttonsFor, clickOn, describe, type Move, nameOf, promptFor, REASONS, tagFor, type Target, type Tone,
@@ -20,7 +21,7 @@ const ABILITY_PEEK_MS = 5000;
 interface Tag { text: string; tone: Tone; key: number }
 interface Props {
   room: string;
-  player: Player;
+  me: Me;
   start: GameOptions | null;
   onLeave: (reason?: string) => void;
   onAgain: () => void;
@@ -39,7 +40,7 @@ function useBrief<T>(ms: number): [T | null, (value: T) => void] {
   return [value, show];
 }
 
-export function Table({ room, player, start, onLeave, onAgain }: Props) {
+export function Table({ room, me, start, onLeave, onAgain }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
@@ -131,7 +132,7 @@ export function Table({ room, player, start, onLeave, onAgain }: Props) {
       }
     };
 
-    const link = new Connection(room, player, start, {
+    const link = new Connection(room, start, {
       onView,
       onPeek: (peek) => reveals.set(`${peek.seatId}:${peek.slotIndex}`, Date.now() + peek.durationMs),
       onRefused: (reason) => showNote(REASONS[reason] ?? 'You can’t do that right now.'),
@@ -175,7 +176,7 @@ export function Table({ room, player, start, onLeave, onAgain }: Props) {
   const canSnap = view?.snap?.open && ['DRAW', 'DECIDE', 'ABILITY'].includes(view.phase)
     && view.drawn?.seatId !== view.viewerSeatId;
   return (
-    <main className={`game${isReduced ? ' calm' : ''}`}>
+    <main className={`game${isReduced ? ' calm' : ''}`} style={themeOf(me)}>
       <header>
         <strong className="logo">Cambio</strong>
         <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>
@@ -253,7 +254,7 @@ function Plate({ view, seat, layout, order, tag }: {
   return (
     <div className={`plate${isMine ? ' mine' : ''}${isActing ? ' acting' : ''}${hasWon ? ' won' : ''}`} style={style}>
       <span className="face">
-        <Avatar name={seat.displayName} seatIndex={seat.seatIndex} isBot={seat.isBot} />
+        <Avatar name={seat.displayName} seatIndex={seat.seatIndex} isBot={seat.isBot} config={seat.cosmetics?.avatarConfig} />
         {isActing && view.deadlineMs && (
           <svg className="clock" viewBox="0 0 52 52" key={view.deadlineMs} aria-hidden="true">
             <circle cx="26" cy="26" r="24" pathLength="1" style={{ animationDuration: `${Math.max(0, view.deadlineMs - Date.now())}ms` }} />

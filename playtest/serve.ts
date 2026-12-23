@@ -8,16 +8,24 @@ const REALTIME = path('../apps/realtime/');
 const WEB = path('../apps/web/');
 const VARS = `${REALTIME}.dev.vars`;
 
-if (!existsSync(VARS)) copyFileSync(`${VARS}.example`, VARS);
-const secret = /^GAME_TOKEN_SECRET=(.+)$/m.exec(readFileSync(VARS, 'utf8'))?.[1];
-if (!secret) throw new Error('GAME_TOKEN_SECRET is missing from apps/realtime/.dev.vars');
+for (const file of [VARS, `${WEB}.env.local`]) {
+  if (!existsSync(file)) copyFileSync(file === VARS ? `${VARS}.example` : `${WEB}.env.example`, file);
+}
+const vars = readFileSync(VARS, 'utf8');
+/** Both servers have to agree on these, so the page gets the real-time server's. */
+const shared = Object.fromEntries(['GAME_TOKEN_SECRET', 'WEBHOOK_SECRET'].map((name) => {
+  const value = new RegExp(`^${name}=(.+)$`, 'm').exec(vars)?.[1];
+  if (!value) throw new Error(`${name} is missing from apps/realtime/.dev.vars`);
+  return [name, value];
+}));
 
 const children: ChildProcess[] = [
   spawn(`${REALTIME}node_modules/.bin/wrangler`, [
     'dev', '--ip', '127.0.0.1', '--port', '8787', '--inspector-port', '0', '--show-interactive-dev-session=false',
+    '--var', 'WEB_API_URL:http://localhost:3000',
   ], { cwd: REALTIME, stdio: ['ignore', 'inherit', 'inherit'] }),
   spawn(`${WEB}node_modules/.bin/next`, ['dev', '--hostname', 'localhost', '--port', '3000'], {
-    cwd: WEB, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, GAME_TOKEN_SECRET: secret },
+    cwd: WEB, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, ...shared },
   }),
 ];
 const stop = () => children.forEach((child) => child.kill('SIGTERM'));

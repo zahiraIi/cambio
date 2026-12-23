@@ -22,8 +22,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .setup > p { margin: 0 0 12px; color: var(--soft); }
 .setup form { display: grid; gap: 16px; text-align: left; }
 .setup label, .setup legend { font-weight: 600; }
-.setup form > label:not(.check) { display: grid; gap: 6px; }
-.setup input:not([type]) { height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #0d0c0b; }
+.who { position: absolute; top: 14px; right: 16px; display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 6px; border-radius: 12px; font-weight: 700; text-decoration: none; }
+.who:hover { background: var(--panel); }
 .setup fieldset { display: flex; gap: 6px; margin: 0; padding: 0; border: 0; }
 .setup legend { margin-bottom: 6px; }
 .setup fieldset label { flex: 1; display: grid; place-items: center; height: 46px; border-radius: 10px; background: var(--raised); cursor: pointer; }
@@ -64,7 +64,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .stage { position: absolute; flex: none; }
 .world { position: absolute; left: 50%; width: 0; height: 0; transform-style: preserve-3d; }
 .plane { position: absolute; width: 0; height: 0; transform-style: preserve-3d; }
-.felt { position: absolute; background: radial-gradient(ellipse 62% 66% at 50% 50%, #2f8a68 0%, #1f6a50 42%, #123f31 78%, #0d2c23 100%); box-shadow: 0 0 0 5px #0a1f19, 0 0 0 28px #4b3a2d, 0 0 0 31px #6b5442, 0 0 0 36px #2b211a, 0 40px 90px 20px #000; }
+.felt { position: absolute; background: radial-gradient(ellipse 62% 66% at 50% 50%, var(--felt-middle) 0%, var(--felt-inner) 42%, var(--felt-outer) 100%); box-shadow: 0 0 0 5px color-mix(in srgb, var(--felt-outer), #000 35%), 0 0 0 28px #4b3a2d, 0 0 0 31px #6b5442, 0 0 0 36px #2b211a, 0 40px 90px 20px #000; }
 .felt::after { content: ''; position: absolute; inset: 26px; border-radius: inherit; border: 2px solid #ffffff14; }
 .base { position: absolute; left: -42px; top: -59px; width: 84px; height: 118px; border-radius: 11px; background: #0000002e; box-shadow: inset 0 2px 4px #0005, 0 1px 0 #ffffff12; }
 .trails { position: absolute; overflow: visible; width: 1px; height: 1px; pointer-events: none; transform: translateZ(4px); }
@@ -75,10 +75,10 @@ button { cursor: pointer; touch-action: manipulation; }
 .tilt { transition: transform .14s ease-out; }
 .shadow { position: absolute; inset: 2px; border-radius: 12px; background: #000; filter: blur(5px); pointer-events: none; }
 .side, .sheet { position: absolute; inset: 0; border-radius: 11px; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 0 2px 0 #b9b1a1; }
-.back { background: #fdfaf3 url('../game/card-back.svg') center / 100% 100%; }
+.back { background: var(--back) url('../game/card-back.svg') center / 100% 100%; }
 .sheet { background: #fdfaf3; box-shadow: none; }
 .sheet:nth-child(even) { background: #cfc7b8; }
-.sheet.back { background: #fdfaf3 url('../game/card-back.svg') center / 100% 100%; }
+.sheet.back { background: var(--back) url('../game/card-back.svg') center / 100% 100%; }
 .sheet[hidden] { display: none; }
 .front { transform: rotateY(180deg); background: #fdfaf3; color: #26221d; overflow: hidden; }
 .front.red { color: #d8452f; }
@@ -104,7 +104,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .impact { position: absolute; left: -75px; top: -75px; width: 150px; height: 150px; border-radius: 50%; border: 8px solid #fff; pointer-events: none; }
 
 .back .dot { display: none; }
-.card.seen .back .dot { display: block; position: absolute; top: 11px; right: 11px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px #4d0a11; }
+.card.seen .back .dot { display: block; position: absolute; top: 11px; right: 11px; width: 11px; height: 11px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--back), #000 60%); }
 
 /* Players */
 .plate { position: absolute; translate: -50% -100%; display: flex; align-items: center; gap: 8px; white-space: nowrap; pointer-events: none; transition: opacity .3s; opacity: .8; }
@@ -113,6 +113,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .face { position: relative; width: 44px; height: 44px; display: grid; place-items: center; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #1d1b18; font-size: 19px; font-weight: 800; }
 .avatar svg { width: 42px; height: 42px; }
+.avatar .portrait { width: 38px; height: 38px; border-radius: 50%; }
 .clock { position: absolute; inset: -4px; rotate: -90deg; }
 .clock circle { fill: none; stroke: var(--gold); stroke-width: 3.5; stroke-dasharray: 1; stroke-linecap: round; animation: drain linear forwards; }
 @keyframes drain { to { stroke-dashoffset: 1; } }

@@ -7,19 +7,27 @@
     "dev": "next dev --hostname localhost --port 3000",
     "build": "next build",
     "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@cambio/engine": "workspace:*",
+    "@neondatabase/serverless": "1.2.2",
+    "better-auth": "1.7.31",
+    "drizzle-orm": "0.45.4",
     "jose": "^6.3.0",
     "next": "^16.5.0",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "drizzle-kit": "0.31.11",
     "typescript": "^5.0.0",
     "vitest": "^4.1.0"
   }

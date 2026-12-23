@@ -7,7 +7,7 @@ Multiplayer Cambio card game, designed to run on free hosting tiers.
 | Rules engine | `packages/engine` | Built and tested |
 | Real-time server (Cloudflare Durable Objects) | `apps/realtime` | Built and tested, not deployed |
 | Game table (Next.js) | `apps/web` | Playable locally against bots |
-| Accounts API (Vercel, Neon) | `apps/web` | Planned |
+| Accounts (Better Auth, Postgres) | `apps/web` | Guest and Google sign-in, profile. Built and tested, not deployed |
 
 ## Test
 
@@ -35,6 +35,23 @@ pnpm playtest    # then open http://localhost:3000
 ```
 
 This starts the real-time server and the game page (`apps/web`) on this machine only. Refreshing mid-game rejoins the match.
+Accounts and finished games are kept in `apps/web/.data`, a Postgres database that runs inside the page's own server.
+Delete that folder to start again.
+
+### Google sign-in
+
+Guests work without this. To turn on **Continue with Google**:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a project, fill in the consent screen,
+   and add an OAuth client of type **Web application**.
+2. Under **Authorized redirect URIs**, add `http://localhost:3000/api/auth/callback/google`.
+3. Put the client ID and secret in `apps/web/.env.local`, then restart `pnpm playtest`.
+
+### Accounts in production
+
+Set `DATABASE_URL` (Neon), `BETTER_AUTH_URL` (the site's address), `BETTER_AUTH_SECRET`, `GAME_TOKEN_SECRET`, `WEBHOOK_SECRET` and the
+Google keys. The two game secrets must match the real-time server's, whose `WEB_API_URL` must be the site's address. Run
+`pnpm --filter @cambio/web db:migrate` with `DATABASE_URL` set before each release that adds a file to `apps/web/drizzle`.
 
 ## Run the real-time server
 

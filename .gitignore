@@ -3,6 +3,8 @@ dist
 .wrangler
 .next
 .env*
+!.env.example
+.data
 .DS_Store
 .superpowers
 .playwright-mcp
