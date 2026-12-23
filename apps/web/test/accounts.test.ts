@@ -4,7 +4,7 @@ import { eq, getTableColumns, sql } from 'drizzle-orm';
 import { decodeJwt, jwtVerify } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Auth, createAuth } from '../src/server/auth.ts';
-import type { Db } from '../src/server/db.ts';
+import { type Db, openNeon } from '../src/server/db.ts';
 import { openLocal } from '../src/server/local-db.ts';
 import { receiveMatch } from '../src/server/matches.ts';
 import { getOrCreateProfile, getStats, NameTakenError, streakOf, updateProfile } from '../src/server/profiles.ts';
@@ -17,7 +17,9 @@ let db: Db;
 let auth: Auth;
 
 beforeAll(async () => {
-  db = await openLocal();
+  // Set this to an empty Neon branch to test the live driver. Everything in it is deleted.
+  const { TEST_DATABASE_URL } = process.env;
+  db = TEST_DATABASE_URL ? openNeon(TEST_DATABASE_URL) : await openLocal();
   auth = createAuth(db, {
     baseURL: ORIGIN, secret: 'test-auth-secret-0123456789abcdefgh', google: { clientId: 'client', clientSecret: 'shh' },
   });
@@ -54,7 +56,11 @@ class Browser {
       sub: id, name, given_name: name.split(' ')[0], email: `${id}@example.com`, email_verified: true, picture: 'https://photos.example/p.jpg',
       iss: 'https://accounts.google.com', aud: 'client', exp: Math.floor(Date.now() / 1000) + 3600,
     })}.x`;
-    vi.stubGlobal('fetch', async () => Response.json({ access_token: 'a', id_token: idToken, token_type: 'Bearer', expires_in: 3600 }));
+    const realFetch = fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => (
+      new URL(input instanceof Request ? input.url : input).host === 'oauth2.googleapis.com'
+        ? Response.json({ access_token: 'a', id_token: idToken, token_type: 'Bearer', expires_in: 3600 })
+        : realFetch(input, init)));
     const start = await this.call('/api/auth/sign-in/social', { provider: 'google', callbackURL: '/' });
     const { url } = await start.json() as { url: string };
     const state = new URL(url).searchParams.get('state')!;
