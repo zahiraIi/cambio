@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD, type Layout, type Place, project, SHORT, slotPlace, TALL, WIDE } from '../src/game/layout.ts';
+import { armOrigin, armTurn, CARD, type Layout, type Place, project, SHORT, slotPlace, TALL, WIDE } from '../src/game/layout.ts';
 
 const box = (p: Place) => ({
   left: p.x - CARD.width * p.scale / 2, right: p.x + CARD.width * p.scale / 2,
@@ -24,6 +24,19 @@ describe.each<[string, Layout]>([['wide', WIDE], ['tall', TALL], ['short', SHORT
       expect(at.x).toBeLessThan(layout.width - 20);
       expect(at.y).toBeGreaterThan(20);
       expect(at.y).toBeLessThan(layout.height - 20);
+    }
+  });
+
+  it.each([2, 3, 4, 5, 6])('never spins an arm on its way from a card to the pile with %i players', (seats) => {
+    for (let order = 0; order < seats; order++) {
+      const origin = armOrigin(layout, order, seats);
+      const atPile = armTurn(origin, layout.discard);
+      for (let owner = 0; owner < seats; owner++) {
+        for (let slot = 0; slot < 8; slot++) {
+          const atCard = armTurn(origin, slotPlace(layout, owner, seats, slot, 8));
+          expect(Math.abs(atCard - atPile), `seat ${order} takes card ${slot} of seat ${owner}`).toBeLessThan(90);
+        }
+      }
     }
   });
 

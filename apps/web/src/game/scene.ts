@@ -1,6 +1,6 @@
 import type { CardFace, MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
 import {
-  armOrigin, drawnPlace, type Layout, type Place, type Point, slotPlace,
+  armOrigin, armTurn, drawnPlace, type Layout, type Place, type Point, slotPlace,
 } from './layout.ts';
 import { type Click, isRed, nameOf, suitSign, type Target } from './rules.ts';
 
@@ -400,7 +400,7 @@ export class Scene {
     const pose = (at: Point, z: number, offset: number, scale = 1): Keyframe => ({
       offset,
       translate: `${at.x}px ${at.y}px ${z}px`,
-      rotate: `${Math.atan2(at.x - origin.x, origin.y - at.y) * 180 / Math.PI}deg`,
+      rotate: `${armTurn(origin, at)}deg`,
       scale: `${size * scale}`,
     });
     const hold = 170;

@@ -123,6 +123,16 @@ export function armOrigin(layout: Layout, order: number, seatCount: number): Poi
   return { x: x * reach, y: y * reach };
 }
 
+/**
+ * The turn, in degrees, that points an arm from its origin at a point. An arm drawn unturned points up.
+ * Measured from the way to the middle of the table, so that it never jumps by a whole turn part-way through a reach.
+ */
+export function armTurn(origin: Point, at: Point): number {
+  const middle = Math.atan2(-origin.x, origin.y);
+  const aside = Math.atan2(at.x - origin.x, origin.y - at.y) - middle;
+  return (middle + Math.atan2(Math.sin(aside), Math.cos(aside))) * 180 / Math.PI;
+}
+
 /** Where a point on the tilted table appears on the flat stage. Matches the CSS perspective. */
 export function project(layout: Layout, point: Point & { z?: number }): Point & { scale: number } {
   const angle = layout.tilt * Math.PI / 180;
