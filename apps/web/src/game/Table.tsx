@@ -11,6 +11,8 @@ import {
 } from './rules.ts';
 import { RulesButton } from './RulesSheet.tsx';
 import { Scene } from './scene.ts';
+import { SoundButton } from './SoundButton.tsx';
+import { cuesFor, SoundBox } from './sounds.ts';
 import { TurnPhone } from './TurnPhone.tsx';
 import { WaitingRoom } from './WaitingRoom.tsx';
 
@@ -53,6 +55,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const planeRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
   const connection = useRef<Connection>(null);
+  const sounds = useRef<SoundBox>(null);
   /** When each peeked card goes face down, by card id. */
   const shownUntil = useRef(new Map<string, number>());
   const lastSentMs = useRef(0);
@@ -76,6 +79,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const [zoom, setZoom] = useState(1);
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [isReduced, setIsReduced] = useState(false);
+  const [isSoundOn, setIsSoundOn] = useState(true);
 
   useLayoutEffect(() => {
     // Some people feel ill from motion and have told their device so.
@@ -96,6 +100,15 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       scene.current?.destroy();
     };
   }, []);
+
+  useEffect(() => {
+    setIsSoundOn(localStorage.getItem('sound') !== 'off');
+    sounds.current = new SoundBox();
+    return () => sounds.current?.close();
+  }, []);
+  useEffect(() => {
+    sounds.current!.isOn = isSoundOn;
+  }, [isSoundOn]);
 
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -126,6 +139,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       const isNewStep = !latest || latest.turnCount !== next.turnCount || latest.phase !== next.phase
         || latest.ability?.ability !== next.ability?.ability;
       if (isNewStep) setChosen(null);
+      if (!isSnapshot) sounds.current!.play(cuesFor(latest, next, events));
       latest = next;
       recent = [...(isSnapshot ? [] : recent), ...events].slice(-20);
       scene.current!.update(next, isSnapshot ? [] : events, isShown);
@@ -196,6 +210,10 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const isShared = !start && view && view.seats.filter((seat) => !seat.isBot).length > 1;
   const bots = view ? Math.min(settings.bots, MAX_SEATS - view.seats.length) : 0;
 
+  const changeSound = (isOn: boolean) => {
+    setIsSoundOn(isOn);
+    localStorage.setItem('sound', isOn ? 'on' : 'off');
+  };
   const quit = () => {
     // Frees the seat now. Otherwise the table holds it in case we come back.
     if (view?.phase === 'LOBBY') connection.current!.send({ type: 'LEAVE_SEAT' });
@@ -219,6 +237,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       <header>
         <strong className="logo">Cambio</strong>
         {!isWaiting && <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>}
+        <SoundButton isOn={isSoundOn} onChange={changeSound} />
         <RulesButton className="quiet" isPlaying={!isWaiting} />
         <button className="quiet" onClick={quit}>Leave</button>
       </header>

@@ -26,10 +26,10 @@ interface Motion {
   ease: (t: number) => number;
 }
 
-const GLIDE: Motion = { duration: 460, delay: 0, lift: 70, bend: 0, ease: easeInOut };
-const CROSS_MS = 1250;
-const REACH_MS = 260;
-const SLAP_MS = 300;
+export const GLIDE: Motion = { duration: 460, delay: 0, lift: 70, bend: 0, ease: easeInOut };
+export const CROSS_MS = 1250;
+export const REACH_MS = 260;
+export const SLAP_MS = 300;
 const MARK_MS = 4500;
 const SAMPLES = 14;
 /** Cards kept under the top of the discard pile. */

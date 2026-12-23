@@ -81,6 +81,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .game header { display: flex; gap: 4px; align-items: center; padding: 8px 16px; }
 .logo { margin-right: auto; font-size: 21px; font-weight: 800; }
 .quiet { min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--soft); font-weight: 600; }
+.quiet.icon { display: inline-grid; place-items: center; min-width: 40px; padding: 0 8px; }
 .quiet:hover, .quiet[aria-expanded=true] { background: var(--panel); color: var(--ink); }
 .area { position: relative; display: grid; place-items: center; overflow: hidden; }
 .game footer { display: grid; justify-items: center; padding: 4px 16px 18px; text-align: center; }

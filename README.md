@@ -69,6 +69,7 @@ It's all TypeScript, in one pnpm workspace.
 | Website | Next.js, React, CSS 3D, on Cloudflare Workers through OpenNext | [`apps/web`](apps/web) |
 | Accounts | Better Auth, as a guest or with Google | [`apps/web`](apps/web) |
 | Database | Neon Postgres, Drizzle | [`apps/web/drizzle`](apps/web/drizzle) |
+| Sounds | Web Audio, with [Kenney's](https://kenney.nl) free card recordings | [`apps/web/public/sounds`](apps/web/public/sounds) |
 | Tests | Vitest | `test` folder in each part |
 
 ### How it fits together
