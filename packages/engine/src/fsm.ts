@@ -13,6 +13,8 @@ export interface CommandCtx {
   nowMs: number;
   /** Required for `START_GAME`. */
   seed?: string;
+  /** Who may `START_GAME`. The first seat unless the room says otherwise. */
+  hostSeatId?: string | undefined;
   /** Required for `JOIN_SEAT`. */
   joiner?: { displayName: string; cosmetics: Cosmetics | null };
 }
@@ -47,13 +49,13 @@ export function createRoom(matchId: string, config: Partial<GameConfig> = {}): R
   };
 }
 
-/** Frees a lobby seat. Once a match has started, seats stay and timeouts play for them. */
+/** Frees a lobby seat and closes the gap, so newcomers sit after those already waiting. Once a match has started, seats stay and timeouts play for them. */
 export function removeSeat(state: RoomState, seatId: string): RoomState {
   if (state.phase !== 'LOBBY' || !findSeat(state, seatId)) return state;
   return {
     ...state,
     seq: state.seq + 1,
-    seats: state.seats.filter((seat) => seat.seatId !== seatId),
+    seats: state.seats.filter((seat) => seat.seatId !== seatId).map((seat, seatIndex) => ({ ...seat, seatIndex })),
   };
 }
 
@@ -164,7 +166,7 @@ function startGame(
   draft: RoomState, cmd: CommandOf<'START_GAME'>, ctx: CommandCtx, events: EngineEvent[],
 ): RejectReason | null {
   if (!ctx.seed) throw new Error('START_GAME needs ctx.seed');
-  if (draft.seats[0]!.seatId !== ctx.seatId) return 'NOT_HOST';
+  if ((ctx.hostSeatId ?? draft.seats[0]!.seatId) !== ctx.seatId) return 'NOT_HOST';
   const botCount = cmd.botCount ?? 0;
   if (draft.seats.length + botCount > MAX_SEATS) return 'ROOM_FULL';
   if (draft.seats.length + botCount < MIN_SEATS) return 'NOT_ENOUGH_PLAYERS';

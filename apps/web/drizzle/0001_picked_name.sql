@@ -1,0 +1,1 @@
+ALTER TABLE "player_profiles" ADD COLUMN "has_picked_name" boolean DEFAULT false NOT NULL;

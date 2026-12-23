@@ -224,7 +224,14 @@ export function tagFor(entry: MoveLogEntry): { text: string; tone: Tone } | null
   }
 }
 
+/** Who can start: the first player who is connected. The room decides the same way. */
+export const hostOf = (view: SeatView, away: string[]): string | undefined =>
+  view.seats.find((seat) => !away.includes(seat.seatId))?.seatId;
+
 export const REASONS: Record<string, string> = {
+  NOT_HOST: 'Only the host can start.',
+  NOT_ENOUGH_PLAYERS: 'You need at least two at the table. Add a bot or invite someone.',
+  ROOM_FULL: 'That’s more than six at the table. Choose fewer bots.',
   STALE_SEQ: 'The table changed just before that. Try again.',
   SNAP_REJECTED: 'Too late to snap that one.',
   PLAY_PAUSED: 'Wait for the card to be given.',

@@ -1,14 +1,23 @@
-import type { MoveLogEntry, S2C, SeatView } from '@cambio/engine';
+import type { C2S, MoveLogEntry, S2C, SeatView } from '@cambio/engine';
 import type { Move } from './rules.ts';
 
 const SERVER = process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:8787';
 /** The room will not take us back after these. */
-const FINAL_CODES = [4401, 4403, 4404, 4410];
+const FINAL: Record<number, string> = {
+  4401: 'Your sign-in ran out. Refresh the page.',
+  4403: 'That game has already started.',
+  4404: 'There’s no table with that code. It may have closed.',
+  4410: 'That table has closed.',
+};
 const MAX_RETRY_MS = 5000;
 
 export interface GameOptions { bots: number; skill: 'casual' | 'tactical'; jokers: boolean }
+type Sent = Move | { type: Extract<C2S['type'], 'LEAVE_SEAT' | 'REMATCH'> };
 export interface Handlers {
-  onView: (view: SeatView, events: MoveLogEntry[], isSnapshot: boolean) => void;
+  /** `away` lists the seats whose players are disconnected. It is only known before the game starts. */
+  onView: (view: SeatView, events: MoveLogEntry[], isSnapshot: boolean, away: string[]) => void;
+  /** Someone here has opened a new table to play again. */
+  onRematch: (roomCode: string, seatId: string) => void;
   onPeek: (peek: Extract<S2C, { type: 'PEEK_REVEAL' }>) => void;
   onRefused: (reason: string) => void;
   onConnected: (isConnected: boolean) => void;
@@ -40,21 +49,27 @@ export class Connection {
   private view: SeatView | null = null;
   private attempts = 0;
   private isClosed = false;
+  private joinId = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly room: string,
-    /** Set when opening a new room: takes a seat, then starts. */
+    /** Set when playing only against bots: starts as soon as we are seated. */
     private start: GameOptions | null, private readonly handlers: Handlers,
   ) {
     void this.open();
   }
 
   /** Returns false if there is no connection to send on. */
-  send(move: Move): boolean {
-    if (this.socket?.readyState !== WebSocket.OPEN) return false;
-    this.socket.send(JSON.stringify({ ...move, clientCmdId: crypto.randomUUID(), expectedSeq: this.view?.seq ?? 0 }));
-    return true;
+  send(move: Sent): boolean {
+    return this.post(move) !== null;
+  }
+
+  private post(move: Sent): string | null {
+    if (this.socket?.readyState !== WebSocket.OPEN) return null;
+    const clientCmdId = crypto.randomUUID();
+    this.socket.send(JSON.stringify({ ...move, clientCmdId, expectedSeq: this.view?.seq ?? 0 }));
+    return clientCmdId;
   }
 
   close(): void {
@@ -77,14 +92,20 @@ export class Connection {
     socket.onopen = () => {
       this.attempts = 0;
       this.handlers.onConnected(true);
-      if (this.start) this.send({ type: 'JOIN_SEAT' });
+      // Harmless if we already have a seat. After a long absence we may have lost it.
+      if (!this.view || this.view.phase === 'LOBBY') this.joinId = this.post({ type: 'JOIN_SEAT' }) ?? '';
     };
     socket.onmessage = (event) => {
       if (!this.isClosed) this.receive(JSON.parse(event.data as string) as S2C);
     };
     socket.onclose = (event) => {
-      if (this.isClosed || this.view?.phase === 'SHOWDOWN') return;
-      if (FINAL_CODES.includes(event.code)) return this.handlers.onEnded(event.reason || 'That game has ended.');
+      if (this.isClosed) return;
+      const ending = FINAL[event.code];
+      if (ending) {
+        // Leave the final scores up.
+        if (this.view?.phase !== 'SHOWDOWN') this.handlers.onEnded(ending);
+        return;
+      }
       this.retry();
     };
   }
@@ -98,9 +119,14 @@ export class Connection {
   private receive(message: S2C): void {
     if (message.type === 'PEEK_REVEAL') return this.handlers.onPeek(message);
     if (message.type === 'CMD_ACK') {
-      if (!message.accepted) this.handlers.onRefused(message.reason ?? '');
+      if (message.accepted) return;
+      if (message.clientCmdId !== this.joinId) return this.handlers.onRefused(message.reason ?? '');
+      if (message.reason === 'ROOM_FULL') this.handlers.onEnded('That table is full.');
+      // Closing tries again. Any other refusal means we already have a seat.
+      if (message.reason === 'UNAVAILABLE') this.socket?.close();
       return;
     }
+    if (message.type === 'REMATCH') return this.handlers.onRematch(message.roomCode, message.seatId);
     if (message.type !== 'STATE_PATCH' && message.type !== 'STATE_SNAPSHOT') return;
     this.view = message.view;
     if (this.start && message.view.phase === 'LOBBY') {
@@ -109,6 +135,6 @@ export class Connection {
       this.send({ type: 'START_GAME', botCount: bots, botDifficulty: skill });
     }
     const isSnapshot = message.type === 'STATE_SNAPSHOT';
-    this.handlers.onView(message.view, isSnapshot ? message.recentLog : message.events, isSnapshot);
+    this.handlers.onView(message.view, isSnapshot ? message.recentLog : message.events, isSnapshot, message.away ?? []);
   }
 }

@@ -63,9 +63,9 @@ A Durable Object has one alarm. The room sets it to the earliest thing due and h
 | Turn, ability, give, starting peek | The engine's `deadlineMs` |
 | Bot turn | 1-2 s, random |
 | Bot snap | 1.5 s after the discard |
-| Lobby seat freed after disconnecting | 30 s |
-| Match or lobby closed with no humans connected | 2 min |
-| New room nobody has joined | 10 min |
+| Lobby seat freed after disconnecting | 10 min |
+| Match closed with no humans connected | 2 min |
+| Lobby closed with no humans connected | 10 min |
 | Finished room closed | 2 min after the last human leaves, at most 30 min |
 | Result delivery retry | 2 s, doubling to at most 1 h, for 3 days |
 

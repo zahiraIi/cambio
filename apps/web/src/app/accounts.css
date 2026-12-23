@@ -92,3 +92,8 @@ a.button { display: inline-grid; place-items: center; text-decoration: none; }
   .recent time { margin-left: auto; }
   .preview { gap: 14px; padding: 16px; }
 }
+
+/* Pick a name */
+.sign-in .panel .big-face { justify-self: center; }
+.sign-in .panel h2 { margin: 0; }
+.sign-in .field { text-align: left; }

@@ -46,6 +46,16 @@ describe('lobby', () => {
     rejects(lobby(2), 'ghost', { type: 'START_GAME' }, 'NOT_SEATED', NOW, { seed: SEED });
   });
 
+  it('lets the room say who hosts', () => {
+    rejects(lobby(2), 's0', { type: 'START_GAME' }, 'NOT_HOST', NOW, { seed: SEED, hostSeatId: 's1' });
+    expect(run(lobby(2), 's1', { type: 'START_GAME' }, NOW, { seed: SEED, hostSeatId: 's1' }).nextState.phase).toBe('INIT_PEEK');
+  });
+
+  it('seats a newcomer after those already waiting', () => {
+    const s = join(removeSeat(lobby(3), 's0'), 'late');
+    expect(s.seats.map((x) => [x.seatId, x.seatIndex])).toEqual([['s1', 0], ['s2', 1], ['late', 2]]);
+  });
+
   it('needs two seats', () => {
     rejects(lobby(1), 's0', { type: 'START_GAME' }, 'NOT_ENOUGH_PLAYERS', NOW, { seed: SEED });
   });

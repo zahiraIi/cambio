@@ -32,13 +32,13 @@ async function finish(code: string, webApiUrl: string): Promise<void> {
 }
 
 describe('leaving', () => {
-  it('frees a lobby seat after 30 s', async () => {
+  it('holds a lobby seat for 10 min', async () => {
     const { code, clients: [ana, ben] } = await seatedRoomAt(START, 'ana', 'ben');
     await leave(code, ana!);
-    await alarmAt(code, START + 29_900);
+    await alarmAt(code, START + 10 * MINUTE - 1);
     expect((await readState(code)).seats).toHaveLength(2);
-    await alarmAt(code, START + 30_000);
-    const patch = await ben!.next('STATE_PATCH');
+    await alarmAt(code, START + 10 * MINUTE);
+    const patch = await ben!.next('STATE_PATCH', (m) => m.view.seats.length === 1);
     expect(patch.view.seats.map((s) => s.displayName)).toEqual(['ben']);
     // The seat is really free, and the remaining player now hosts.
     const back = await TestClient.connect(code, 'ana');
@@ -118,6 +118,15 @@ describe('closing rooms', () => {
     await (await TestClient.connect(code, 'ben')).next('STATE_SNAPSHOT');
     await alarmAt(code, START + 5 * MINUTE);
     expect(await isOpen(code)).toBe(true);
+  });
+
+  it('keeps a waiting room for 10 min while everyone is away', async () => {
+    const { code, clients: [ana] } = await seatedRoomAt(START, 'ana');
+    await leave(code, ana!);
+    await alarmAt(code, START + 10 * MINUTE - 1);
+    expect(await isOpen(code)).toBe(true);
+    await alarmAt(code, START + 10 * MINUTE);
+    expect(await isOpen(code)).toBe(false);
   });
 
   it('closes an unused room after 10 min', async () => {

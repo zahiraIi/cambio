@@ -21,7 +21,7 @@ export async function PATCH(request: Request): Promise<Response> {
   try {
     await updateProfile(await getDb(), signedIn.user.id, patch.data);
   } catch (error) {
-    if (error instanceof NameTakenError) return new Response('Someone already has that name.', { status: 409 });
+    if (error instanceof NameTakenError) return new Response('Someone already has that name. Pick another.', { status: 409 });
     throw error;
   }
   return new Response(null, { status: 204 });

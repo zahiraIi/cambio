@@ -29,6 +29,8 @@ export interface RoomRecord {
   /** When a human last had a command accepted. */
   lastHumanMoveMs: number | null;
   finishedAtMs: number | null;
+  /** The table opened to play again. */
+  nextRoomCode?: string;
   bots: {
     memories: Record<string, BotMemory>;
     turn: BotPlan | null;

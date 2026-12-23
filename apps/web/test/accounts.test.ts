@@ -160,6 +160,17 @@ describe('profile', () => {
     expect(after).toEqual({ ...before, cardBackTheme: 'blue', updatedAt: after.updatedAt });
   });
 
+  it('knows whether someone has picked their name', async () => {
+    const browser = new Browser();
+    const guest = await browser.playAsGuest();
+    expect((await getOrCreateProfile(db, guest)).hasPickedName).toBe(false);
+    expect((await updateProfile(db, guest.id, { feltTheme: 'blue' })).hasPickedName).toBe(false);
+    expect((await updateProfile(db, guest.id, { username: 'Zed' })).hasPickedName).toBe(true);
+    // Signing in with Google for the first time keeps the name, so there is nothing more to ask.
+    expect((await getOrCreateProfile(db, await browser.useGoogle())).hasPickedName).toBe(true);
+    expect((await getOrCreateProfile(db, await new Browser().useGoogle('g-2'))).hasPickedName).toBe(false);
+  });
+
   it('refuses a name someone has, whatever the capitals', async () => {
     const [one, two] = [await new Browser().playAsGuest(), await new Browser().playAsGuest()];
     await getOrCreateProfile(db, one);

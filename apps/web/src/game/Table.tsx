@@ -1,15 +1,16 @@
 'use client';
 
-import type { MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
+import { MAX_SEATS, MIN_SEATS, type MoveLogEntry, type SeatView, type SlotRef } from '@cambio/engine';
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Me, themeOf } from '../cosmetics.ts';
 import { Avatar } from './Avatar.tsx';
 import { Connection, type GameOptions } from './connection.ts';
 import { CARD, type Layout, project, slotPlace, TALL, WIDE } from './layout.ts';
 import {
-  alertFor, buttonsFor, clickOn, describe, type Move, nameOf, promptFor, REASONS, tagFor, type Target, type Tone,
+  alertFor, buttonsFor, clickOn, describe, hostOf, type Move, nameOf, promptFor, REASONS, tagFor, type Target, type Tone,
 } from './rules.ts';
 import { Scene } from './scene.ts';
+import { WaitingRoom } from './WaitingRoom.tsx';
 
 const TAG_MS = 2600;
 const ALERT_MS = 5000;
@@ -22,9 +23,14 @@ interface Tag { text: string; tone: Tone; key: number }
 interface Props {
   room: string;
   me: Me;
+  /** Set when playing only against bots, which starts at once. */
   start: GameOptions | null;
+  settings: GameOptions;
+  onChange: (part: Partial<GameOptions>) => void;
   onLeave: (reason?: string) => void;
   onAgain: () => void;
+  /** Moves to the table opened for playing again. */
+  onMove: (room: string) => void;
 }
 
 /** Shows something for a while, then clears it. Showing something else starts over. */
@@ -40,7 +46,7 @@ function useBrief<T>(ms: number): [T | null, (value: T) => void] {
   return [value, show];
 }
 
-export function Table({ room, me, start, onLeave, onAgain }: Props) {
+export function Table({ room, me, start, settings, onChange, onLeave, onAgain, onMove }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
@@ -50,8 +56,13 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
   const lastSentMs = useRef(0);
   const leave = useRef(onLeave);
   leave.current = onLeave;
+  const move = useRef(onMove);
+  move.current = onMove;
+  const isAskingAgain = useRef(false);
 
   const [view, setView] = useState<SeatView | null>(null);
+  const [away, setAway] = useState<string[]>([]);
+  const [again, setAgain] = useState<{ room: string; seatId: string } | null>(null);
   const [log, setLog] = useState<MoveLogEntry[]>([]);
   const [tags, setTags] = useState<Record<string, Tag>>({});
   const [chosen, setChosen] = useState<SlotRef | null>(null);
@@ -64,8 +75,8 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
   const [isReduced, setIsReduced] = useState(false);
 
   useLayoutEffect(() => {
-    const saved = localStorage.getItem('reducedMotion');
-    setIsReduced(saved ? saved === 'yes' : matchMedia('(prefers-reduced-motion: reduce)').matches);
+    // Some people feel ill from motion and have told their device so.
+    setIsReduced(matchMedia('(prefers-reduced-motion: reduce)').matches);
     const area = areaRef.current!;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = area;
@@ -90,7 +101,7 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
     let latest: SeatView | null = null;
     let tagKey = 0;
 
-    const onView = (next: SeatView, events: MoveLogEntry[], isSnapshot: boolean) => {
+    const onView = (next: SeatView, events: MoveLogEntry[], isSnapshot: boolean, nowAway: string[]) => {
       for (const seat of next.seats) {
         for (const slot of seat.slots) {
           if (!slot?.faceUp || next.phase === 'SHOWDOWN') continue;
@@ -114,6 +125,7 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
       latest = next;
       scene.current!.update(next, isSnapshot ? [] : events, isShown);
       setView(next);
+      setAway(nowAway);
       setLog((old) => (isSnapshot ? events : [...old, ...events]));
       if (isSnapshot) return;
       for (const event of events) {
@@ -135,6 +147,10 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
     const link = new Connection(room, start, {
       onView,
       onPeek: (peek) => reveals.set(`${peek.seatId}:${peek.slotIndex}`, Date.now() + peek.durationMs),
+      onRematch: (next, seatId) => {
+        if (isAskingAgain.current) move.current(next);
+        else setAgain({ room: next, seatId });
+      },
       onRefused: (reason) => showNote(REASONS[reason] ?? 'You can’t do that right now.'),
       onConnected: setIsConnected,
       onEnded: (reason) => leave.current(reason),
@@ -168,9 +184,28 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
     };
   });
 
-  const toggleMotion = () => {
-    localStorage.setItem('reducedMotion', isReduced ? 'no' : 'yes');
-    setIsReduced(!isReduced);
+  const isWaiting = !start && view?.phase === 'LOBBY';
+  const host = view && hostOf(view, away);
+  const isHost = host === view?.viewerSeatId;
+  const isShared = !start && view && view.seats.filter((seat) => !seat.isBot).length > 1;
+  const bots = view ? Math.min(settings.bots, MAX_SEATS - view.seats.length) : 0;
+
+  const quit = () => {
+    // Frees the seat now. Otherwise the table holds it in case we come back.
+    if (view?.phase === 'LOBBY') connection.current!.send({ type: 'LEAVE_SEAT' });
+    onLeave();
+  };
+  const playAgain = () => {
+    if (!isShared) return onAgain();
+    if (again) return onMove(again.room);
+    isAskingAgain.current = connection.current!.send({ type: 'REMATCH' });
+    if (!isAskingAgain.current) showNote('This table has closed. Leave and make a new one.');
+  };
+  const prompt = () => {
+    if (!view) return 'Joining the table';
+    if (!isWaiting) return promptFor(view, chosen);
+    if (!isHost) return `Waiting for ${host ? nameOf(view, host) : 'the host'} to start`;
+    return view.seats.length > 1 ? 'Start when everyone’s here' : 'Invite someone, or start with bots';
   };
 
   const canSnap = view?.snap?.open && ['DRAW', 'DECIDE', 'ABILITY'].includes(view.phase)
@@ -179,9 +214,8 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
     <main className={`game${isReduced ? ' calm' : ''}`} style={themeOf(me)}>
       <header>
         <strong className="logo">Cambio</strong>
-        <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>
-        <button className="quiet" aria-pressed={isReduced} onClick={toggleMotion}>{isReduced ? 'Motion off' : 'Motion on'}</button>
-        <button className="quiet" onClick={() => onLeave()}>Leave</button>
+        {!isWaiting && <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>}
+        <button className="quiet" onClick={quit}>Leave</button>
       </header>
 
       <div className="area" ref={areaRef}>
@@ -201,11 +235,12 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
               order={(i - view.seats.findIndex((s) => s.seatId === view.viewerSeatId) + view.seats.length) % view.seats.length} />
           ))}
         </div>
+        {isWaiting && <WaitingRoom {...{ room, view, away, settings, onChange }} />}
         <div className="alert" role="status">{alert && <span key={alert}>{alert}</span>}</div>
       </div>
 
       <footer>
-        <p className="prompt" role="status">{view ? promptFor(view, chosen) : 'Joining the table'}</p>
+        <p className="prompt" role="status">{prompt()}</p>
         <p className="hint">
           {!isConnected ? 'Connection lost. Reconnecting' : note ?? (canSnap ? `Snap open. Click any card you think matches the ${view.snap!.rank === 'JOKER' ? 'joker' : view.snap!.rank}` : '')}
         </p>
@@ -213,7 +248,13 @@ export function Table({ room, me, start, onLeave, onAgain }: Props) {
           {view && buttonsFor(view).map(({ text, move, isMain }) => (
             <button key={text} className={`button${isMain ? ' main' : ''}`} onClick={() => send(move)}>{text}</button>
           ))}
-          {view?.phase === 'SHOWDOWN' && <button className="button main" onClick={onAgain}>Play again</button>}
+          {isWaiting && isHost && (
+            <button className="button main" disabled={view.seats.length + bots < MIN_SEATS}
+              onClick={() => send({ type: 'START_GAME', botCount: bots, botDifficulty: settings.skill })}>Start game</button>
+          )}
+          {view?.phase === 'SHOWDOWN' && (
+            <button className="button main" onClick={playAgain}>{again ? `Join ${nameOf(view, again.seatId)} again` : 'Play again'}</button>
+          )}
         </div>
       </footer>
 

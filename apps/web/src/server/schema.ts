@@ -58,6 +58,8 @@ export const verification = pgTable('verification', {
 export const playerProfiles = pgTable('player_profiles', {
   userId: owner().primaryKey(),
   username: text('username').notNull(),
+  /** False while the name is one we made up, or their first name from Google. */
+  hasPickedName: boolean('has_picked_name').notNull().default(false),
   avatarConfig: jsonb('avatar_config').$type<AvatarConfig>().notNull(),
   cardBackTheme: text('card_back_theme').$type<NonNullable<ProfilePatch['cardBackTheme']>>().notNull().default('red'),
   feltTheme: text('felt_theme').$type<NonNullable<ProfilePatch['feltTheme']>>().notNull().default('green'),

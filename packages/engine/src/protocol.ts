@@ -122,11 +122,14 @@ export const C2SSchema = z.discriminatedUnion('type', [
   }),
   command('GIVE_CARD', { ownSlotIndex: slotIndex }),
   command('CALL_CAMBIO', {}),
+  command('LEAVE_SEAT', {}),
+  command('REMATCH', {}),
   z.strictObject({ type: z.literal('PING'), clientTs: z.number() }),
 ]);
 
 export type C2S = z.infer<typeof C2SSchema>;
-export type GameCommand = Exclude<C2S, { type: 'PING' }>;
+/** What the engine handles. The room itself answers the rest. */
+export type GameCommand = Exclude<C2S, { type: 'PING' | 'LEAVE_SEAT' | 'REMATCH' }>;
 export type CommandOf<T extends GameCommand['type']> = Extract<GameCommand, { type: T }>;
 /** `TIMEOUT` is issued by the host when `deadlineMs` passes. Clients cannot send it. */
 export type EngineCommand = GameCommand | { type: 'TIMEOUT' };
@@ -217,9 +220,12 @@ const seatView: z.ZodType<SeatView> = z.strictObject({
   }).nullable(),
 });
 
+/** Seats whose player is disconnected. Sent only in the lobby. */
+const away = z.array(seatId).optional();
+
 export const S2CSchema = z.discriminatedUnion('type', [
   z.strictObject({
-    type: z.literal('STATE_SNAPSHOT'), seq: counter, view: seatView, recentLog: z.array(logEntry),
+    type: z.literal('STATE_SNAPSHOT'), seq: counter, view: seatView, recentLog: z.array(logEntry), away,
   }),
   z.strictObject({
     type: z.literal('CMD_ACK'),
@@ -230,11 +236,13 @@ export const S2CSchema = z.discriminatedUnion('type', [
     deduped: z.boolean().optional(),
   }),
   z.strictObject({
-    type: z.literal('STATE_PATCH'), seq: counter, view: seatView, events: z.array(logEntry),
+    type: z.literal('STATE_PATCH'), seq: counter, view: seatView, events: z.array(logEntry), away,
   }),
   z.strictObject({
     type: z.literal('PEEK_REVEAL'), seatId, slotIndex, card: cardFace, durationMs: z.number(),
   }),
+  /** `seatId` wants to play again, at this new table. */
+  z.strictObject({ type: z.literal('REMATCH'), roomCode: z.string(), seatId }),
   z.strictObject({ type: z.literal('SERVER_RESTARTING'), retryAfterMs: z.number() }),
   z.strictObject({ type: z.literal('PONG'), clientTs: z.number(), serverTs: z.number() }),
 ]);

@@ -2,11 +2,20 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { tablePath } from '../table-code.ts';
 import { call, goToGoogle } from './api.ts';
 
 const BACKDROP = [['K', '♠'], ['A', '♥'], ['J', '♦'], ['7', '♣'], ['Q', '♠'], ['9', '♥']];
 
-export function SignIn({ hasGoogle, isGuest, hasFailed }: { hasGoogle: boolean; isGuest: boolean; hasFailed: boolean }) {
+interface Props {
+  hasGoogle: boolean;
+  isGuest: boolean;
+  hasFailed: boolean;
+  /** The table they were invited to. */
+  table: string | undefined;
+}
+
+export function SignIn({ hasGoogle, isGuest, hasFailed, table }: Props) {
   const [isBusy, setIsBusy] = useState(false);
   const [problem, setProblem] = useState(hasFailed ? 'Google sign-in didn’t finish. Try again.' : '');
 
@@ -22,7 +31,7 @@ export function SignIn({ hasGoogle, isGuest, hasFailed }: { hasGoogle: boolean; 
   };
   const playAsGuest = run(async () => {
     await call('/api/auth/sign-in/anonymous', 'POST');
-    location.href = '/';
+    location.href = tablePath(table);
   });
 
   return (
@@ -32,12 +41,13 @@ export function SignIn({ hasGoogle, isGuest, hasFailed }: { hasGoogle: boolean; 
       </div>
       <h1>Cambio</h1>
       <section className="panel">
+        {table && <p>You’re invited to table <b>{table}</b>.</p>}
         <p>{isGuest ? 'Sign in to keep your guest games on every device.' : 'Remember your cards. Finish with the lowest hand.'}</p>
-        <button className="button main" disabled={isBusy || !hasGoogle} onClick={run(goToGoogle)}><GoogleMark />Continue with Google</button>
+        <button className="button main" disabled={isBusy || !hasGoogle} onClick={run(() => goToGoogle(table))}><GoogleMark />Continue with Google</button>
         {!hasGoogle && <p className="note">Google sign-in needs a key first. The README explains how to add one.</p>}
         <div className="or">or</div>
         {isGuest
-          ? <Link className="button" href="/">Keep playing as guest</Link>
+          ? <Link className="button" href={tablePath(table)}>Keep playing as guest</Link>
           : <button className="button" disabled={isBusy} onClick={playAsGuest}>Play as guest</button>}
         <p className="problem" role="alert">{problem}</p>
         {!isGuest && <p className="foot">Guests can sign in later and keep their games.</p>}

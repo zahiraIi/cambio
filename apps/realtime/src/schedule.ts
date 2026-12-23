@@ -18,12 +18,10 @@ export const DELAYS = {
   } as Partial<Record<LogType, number>>,
   /** Gives people the first chance to snap. */
   botSnapMs: 1.5 * SECOND,
-  /** How long a lobby holds a disconnected player's seat. */
-  lobbySeatMs: 30 * SECOND,
-  /** How long a room outlives its last connected human. */
+  /** How long a lobby waits for people who are not connected. Long enough to go and send someone the link. */
+  lobbyAwayMs: 10 * MINUTE,
+  /** How long a match outlives its last connected human. */
   emptyRoomMs: 2 * MINUTE,
-  /** How long a new room waits for its first player. */
-  unusedRoomMs: 10 * MINUTE,
   /** How long a lobby may go without starting. */
   lobbyMs: 2 * HOUR,
   /** A match nobody moves in would otherwise time out turns forever. */
@@ -49,7 +47,7 @@ export function nextDue(record: RoomRecord): Due | null {
   if (settlement) due.push({ kind: 'SETTLE', atMs: settlement.nextAtMs });
   if (state.phase === 'LOBBY') {
     for (const [seatId, sinceMs] of Object.entries(record.awaySinceMs)) {
-      due.push({ kind: 'FREE_SEAT', atMs: sinceMs + DELAYS.lobbySeatMs, seatId });
+      due.push({ kind: 'FREE_SEAT', atMs: sinceMs + DELAYS.lobbyAwayMs, seatId });
     }
   }
   const closeAtMs = closesAt(record);
@@ -61,9 +59,8 @@ function closesAt(record: RoomRecord): number | null {
   // An undelivered result keeps its room.
   if (record.settlement) return null;
   const { emptySinceMs, finishedAtMs, lastHumanMoveMs, state } = record;
-  const wasUsed = record.log.length > 0;
   const times: number[] = [];
-  if (emptySinceMs !== null) times.push(emptySinceMs + (wasUsed ? DELAYS.emptyRoomMs : DELAYS.unusedRoomMs));
+  if (emptySinceMs !== null) times.push(emptySinceMs + (state.phase === 'LOBBY' ? DELAYS.lobbyAwayMs : DELAYS.emptyRoomMs));
   if (state.phase === 'LOBBY') times.push(record.createdAtMs + DELAYS.lobbyMs);
   if (finishedAtMs !== null) times.push(finishedAtMs + DELAYS.finishedRoomMs);
   else if (state.phase !== 'LOBBY' && lastHumanMoveMs !== null) times.push(lastHumanMoveMs + DELAYS.idleMatchMs);

@@ -1,26 +1,12 @@
 import { z } from 'zod';
 import { verifyToken } from './auth.ts';
+import { openRoom, ROOM_CODE } from './codes.ts';
 import { CLOSE, PLAYER_HEADER, PROTOCOL, refuse } from './sockets.ts';
 
 export { CambioRoom } from './room.ts';
 
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 6;
-const ROOM_CODE = new RegExp(`^[${ALPHABET}]{${CODE_LENGTH}}$`);
 const ROOM_SOCKET = /^\/rooms\/([^/]+)\/ws$/;
 const roomOptions = z.strictObject({ jokers: z.boolean().default(true) });
-
-/** An unambiguous code: no 0, O, 1, I or L. */
-function newRoomCode(): string {
-  const unbiased = Math.floor(256 / ALPHABET.length) * ALPHABET.length;
-  let code = '';
-  while (code.length < CODE_LENGTH) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
-      if (byte < unbiased && code.length < CODE_LENGTH) code += ALPHABET[byte % ALPHABET.length];
-    }
-  }
-  return code;
-}
 
 export default {
   async fetch(request, env): Promise<Response> {
@@ -63,12 +49,8 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
   } catch {
     return new Response('Invalid room options', { status: 400 });
   }
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const roomCode = newRoomCode();
-    const created = await env.ROOMS.get(env.ROOMS.idFromName(roomCode)).create(roomCode, options);
-    if (created) return Response.json({ roomCode }, { status: 201 });
-  }
-  return new Response('No free room code', { status: 503 });
+  const roomCode = await openRoom(env, options);
+  return roomCode ? Response.json({ roomCode }, { status: 201 }) : new Response('No free room code', { status: 503 });
 }
 
 async function connect(request: Request, env: Env, roomCode: string): Promise<Response> {

@@ -4,6 +4,7 @@ import { applyCommand, C2SSchema, createSeed, eventsForSeat, projectForSeat, rem
 import { z } from 'zod';
 import type { Player } from './auth.ts';
 import { botCommand, planBots } from './bots.ts';
+import { openRoom } from './codes.ts';
 import { newRecord, RecordStore, type RoomRecord } from './record.ts';
 import { DELAYS, type Due, nextDue } from './schedule.ts';
 import { buildReport, deliver, retryDelay } from './settlement.ts';
@@ -50,6 +51,8 @@ export class CambioRoom extends DurableObject<Env> {
   private record: RoomRecord | null = this.store.load();
   /** The alarm now set. Kept in memory because reading it back is cheap and saving it is not. */
   private alarmAtMs: number | null = null;
+  /** Set while a new table is being opened, so two people asking at once get the same one. */
+  private nextRoom: Promise<string | null> | null = null;
   /** Set while catching up, when the next alarm is not yet known. */
   private isHandlingAlarm = false;
   /** Lost on restart, which is harmless: a rejected command changed nothing. */
@@ -98,7 +101,7 @@ export class CambioRoom extends DurableObject<Env> {
     return upgraded(client);
   }
 
-  override webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): void {
+  override async webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     // A client can keep sending after we close its socket, by never answering.
     if (socket.readyState !== WebSocket.OPEN) return;
     if (!this.record) return close(socket, CLOSE.ROOM_CLOSED, 'Room closed');
@@ -126,9 +129,22 @@ export class CambioRoom extends DurableObject<Env> {
 
     let reason: string | null;
     try {
-      reason = cmd.type === 'JOIN_SEAT'
-        ? this.join(player, seatId, cmd, sender)
-        : this.commit(cmd, { seatId, ...(cmd.type === 'START_GAME' && { seed: createSeed() }) }, { sender });
+      switch (cmd.type) {
+        case 'JOIN_SEAT':
+          reason = this.join(player, seatId, cmd, sender);
+          break;
+        case 'LEAVE_SEAT':
+          reason = this.leave(player, seatId);
+          break;
+        case 'REMATCH':
+          reason = await this.rematch(seatId);
+          break;
+        case 'START_GAME':
+          reason = this.commit(cmd, { seatId, seed: createSeed(), hostSeatId: this.host() }, { sender });
+          break;
+        default:
+          reason = this.commit(cmd, { seatId }, { sender });
+      }
     } catch (error) {
       // Most likely the daily write quota. Nothing was applied, so a resend may succeed.
       console.error('command failed', error instanceof Error ? error.message : error);
@@ -173,10 +189,9 @@ export class CambioRoom extends DurableObject<Env> {
     const emptySinceMs = open.length > 0 ? null : this.record.emptySinceMs ?? nowMs;
 
     const before = this.record.awaySinceMs;
-    const isSame = emptySinceMs === this.record.emptySinceMs
-      && Object.keys(before).length === Object.keys(awaySinceMs).length
+    const isSameAway = Object.keys(before).length === Object.keys(awaySinceMs).length
       && Object.keys(awaySinceMs).every((seatId) => seatId in before);
-    if (isSame) return this.arm();
+    if (isSameAway && emptySinceMs === this.record.emptySinceMs) return this.arm();
     const next = { ...this.record, awaySinceMs, emptySinceMs };
     try {
       this.save(next);
@@ -186,6 +201,7 @@ export class CambioRoom extends DurableObject<Env> {
       this.record = next;
       this.arm();
     }
+    if (!isSameAway && next.state.phase === 'LOBBY') this.broadcast([]);
   }
 
   // ------------------------------------------------------------------ alarms
@@ -318,6 +334,47 @@ export class CambioRoom extends DurableObject<Env> {
     });
   }
 
+  /** The first seated player who is connected, so a table never waits for someone who has gone. */
+  private host(): string | undefined {
+    const { state, awaySinceMs } = this.record!;
+    return state.seats.find((seat) => !(seat.seatId in awaySinceMs))?.seatId;
+  }
+
+  private leave(player: Player, seatId: string | null): string | null {
+    if (!seatId) return 'NOT_SEATED';
+    if (this.record!.state.phase !== 'LOBBY') return 'WRONG_PHASE';
+    for (const socket of this.openSockets(player.userId)) this.disconnect(socket, 1000, 'Left the table');
+    this.freeSeat(seatId);
+    return null;
+  }
+
+  /** Opens one new table for everyone here and tells them where it is. */
+  private async rematch(seatId: string | null): Promise<string | null> {
+    if (!seatId) return 'NOT_SEATED';
+    const { state, nextRoomCode } = this.record!;
+    if (state.phase !== 'SHOWDOWN') return 'WRONG_PHASE';
+    let roomCode: string | null = nextRoomCode ?? null;
+    if (!roomCode) {
+      this.nextRoom ??= openRoom(this.env, { jokers: state.config.jokers });
+      try {
+        roomCode = await this.nextRoom;
+      } finally {
+        this.nextRoom = null;
+      }
+      if (!roomCode || !this.record) return 'UNAVAILABLE';
+      // Someone else may have asked while this waited, and been answered first.
+      if (this.record.nextRoomCode) return null;
+      const opened = roomCode;
+      this.amend((next) => {
+        next.nextRoomCode = opened;
+      });
+    }
+    for (const socket of this.openSockets()) {
+      if (attachmentOf(socket).seatId) send(socket, { type: 'REMATCH', roomCode, seatId });
+    }
+    return null;
+  }
+
   /**
    * The only way a match changes: apply, save, then send. The record is replaced only after a
    * successful save, so a storage failure leaves the room as it was. Returns a rejection reason.
@@ -414,6 +471,7 @@ export class CambioRoom extends DurableObject<Env> {
         seq: state.seq,
         view: projectForSeat(state, seatId, nowMs),
         events: visible.flatMap((event) => ('entry' in event ? [event.entry] : [])),
+        ...this.absences(),
       });
     }
   }
@@ -425,7 +483,13 @@ export class CambioRoom extends DurableObject<Env> {
       seq: state.seq,
       view: projectForSeat(state, seatId, this.now()),
       recentLog: log.slice(-RECENT_LOG),
+      ...this.absences(),
     });
+  }
+
+  private absences(): { away?: string[] } {
+    const { state, awaySinceMs } = this.record!;
+    return state.phase === 'LOBBY' ? { away: Object.keys(awaySinceMs) } : {};
   }
 
   private seatOf(userId: string): string | null {

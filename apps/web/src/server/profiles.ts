@@ -42,7 +42,7 @@ export async function getOrCreateProfile(
 
 export async function updateProfile(db: Db, userId: string, patch: ProfilePatch): Promise<Profile> {
   try {
-    const [saved] = await db.update(playerProfiles).set({ ...patch, updatedAt: new Date() })
+    const [saved] = await db.update(playerProfiles).set({ ...patch, ...(patch.username && { hasPickedName: true }), updatedAt: new Date() })
       .where(eq(playerProfiles.userId, userId)).returning();
     if (!saved) throw new Error('no such profile');
     return saved;

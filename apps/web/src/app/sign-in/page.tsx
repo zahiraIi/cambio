@@ -4,11 +4,20 @@ import { redirect } from 'next/navigation';
 import { SignIn } from '../../account/SignIn.tsx';
 import { googleKeys } from '../../server/auth.ts';
 import { getSignedIn } from '../../server/me.ts';
+import { tableCode, tablePath } from '../../table-code.ts';
 
-export const metadata: Metadata = { title: 'Sign in · Cambio' };
+interface Props { searchParams: Promise<{ error?: string; table?: string }> }
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+/** An invitation's preview shows this page, because whoever makes the preview is signed out. */
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  return { title: tableCode((await searchParams).table) ? 'Join a game of Cambio' : 'Sign in · Cambio' };
+}
+
+export default async function Page({ searchParams }: Props) {
+  const { error, table } = await searchParams;
   const signedIn = await getSignedIn(await headers());
-  if (signedIn && !signedIn.user.isGuest) redirect('/');
-  return <SignIn hasGoogle={googleKeys() !== null} isGuest={signedIn !== null} hasFailed={Boolean((await searchParams).error)} />;
+  if (signedIn && !signedIn.user.isGuest) redirect(tablePath(table));
+  return (
+    <SignIn hasGoogle={googleKeys() !== null} isGuest={signedIn !== null} hasFailed={Boolean(error)} table={tableCode(table) ?? undefined} />
+  );
 }

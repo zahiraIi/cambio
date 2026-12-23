@@ -6,5 +6,6 @@ import { getSignedIn } from '../server/me.ts';
 export default async function Page() {
   const signedIn = await getSignedIn(await headers());
   if (!signedIn) redirect('/sign-in');
+  if (!signedIn.profile.hasPickedName) redirect('/welcome');
   return <Game me={signedIn.me} />;
 }
