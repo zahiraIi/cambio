@@ -33,7 +33,8 @@ export const post = (path: string, init: RequestInit = {}) =>
 
 export async function createRoom(options: object = {}): Promise<string> {
   const response = await post('/rooms', {
-    headers: { Authorization: `Bearer ${await mintToken()}` },
+    // A new player each time, because each may only open so many.
+    headers: { Authorization: `Bearer ${await mintToken({ sub: crypto.randomUUID() })}` },
     body: JSON.stringify(options),
   });
   return (await response.json<{ roomCode: string }>()).roomCode;

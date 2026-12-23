@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "build": "wrangler deploy --dry-run --outdir dist",
+    "deploy": "wrangler deploy --var ALLOWED_ORIGINS:https://cambio.zahiral1.workers.dev --var WEB_API_URL:https://cambio.zahiral1.workers.dev",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

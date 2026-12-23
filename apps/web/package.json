@@ -7,6 +7,8 @@
     "dev": "next dev --hostname localhost --port 3000",
     "build": "next build",
     "test": "vitest run",
+    "build:live": "NEXT_PUBLIC_REALTIME_URL=https://cambio-realtime.zahiral1.workers.dev opennextjs-cloudflare build",
+    "deploy": "pnpm run build:live && opennextjs-cloudflare deploy",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "typecheck": "next typegen && tsc --noEmit"
@@ -14,6 +16,7 @@
   "dependencies": {
     "@cambio/engine": "workspace:*",
     "@neondatabase/serverless": "1.2.2",
+    "@opennextjs/cloudflare": "1.21.2",
     "better-auth": "1.7.31",
     "drizzle-orm": "0.45.4",
     "jose": "^6.3.0",
@@ -29,6 +32,7 @@
     "@types/react-dom": "^19.0.0",
     "drizzle-kit": "0.31.11",
     "typescript": "^5.0.0",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.0",
+    "wrangler": "^4.176.2"
   }
 }

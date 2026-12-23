@@ -45,7 +45,7 @@ Guests work without this. To turn on **Continue with Google**:
 1. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create a project, fill in the consent screen,
    and add an OAuth client of type **Web application**.
 2. Under **Authorized redirect URIs**, add `http://localhost:3000/api/auth/callback/google`.
-3. Put the client ID and secret in `apps/web/.env.local`, then restart `pnpm playtest`.
+3. Put the client ID and secret in `apps/web/.env.development.local`, then restart `pnpm playtest`.
 
 ### Accounts in production
 

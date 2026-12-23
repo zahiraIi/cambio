@@ -8,7 +8,7 @@ const REALTIME = path('../apps/realtime/');
 const WEB = path('../apps/web/');
 const VARS = `${REALTIME}.dev.vars`;
 
-for (const file of [VARS, `${WEB}.env.local`]) {
+for (const file of [VARS, `${WEB}.env.development.local`]) {
   if (!existsSync(file)) copyFileSync(file === VARS ? `${VARS}.example` : `${WEB}.env.example`, file);
 }
 const vars = readFileSync(VARS, 'utf8');

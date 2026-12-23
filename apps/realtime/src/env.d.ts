@@ -4,6 +4,8 @@ declare namespace Cloudflare {
   }
   interface Env {
     ROOMS: DurableObjectNamespace<import('./room.ts').CambioRoom>;
+    /** How often one player may open a room. */
+    NEW_ROOMS: RateLimit;
     /** Comma-separated browser origins. */
     ALLOWED_ORIGINS: string;
     /** Base URL of the accounts service. Empty skips result delivery. */

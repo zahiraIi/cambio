@@ -52,7 +52,10 @@ function withCors(response: Response, origin: string | null): Response {
 
 async function createRoom(request: Request, env: Env): Promise<Response> {
   const token = request.headers.get('Authorization')?.replace(/^Bearer /, '') ?? '';
-  if (!await verifyToken(token, env.GAME_TOKEN_SECRET)) return new Response('Unauthorized', { status: 401 });
+  const player = await verifyToken(token, env.GAME_TOKEN_SECRET);
+  if (!player) return new Response('Unauthorized', { status: 401 });
+  const { success } = await env.NEW_ROOMS.limit({ key: player.userId });
+  if (!success) return new Response('You’re opening games too quickly. Wait a minute.', { status: 429 });
 
   let options: z.infer<typeof roomOptions>;
   try {

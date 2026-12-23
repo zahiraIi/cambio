@@ -2,6 +2,7 @@ node_modules
 dist
 .wrangler
 .next
+.open-next
 .env*
 !.env.example
 .data

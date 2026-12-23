@@ -56,6 +56,17 @@ describe('POST /rooms', () => {
     expect(response.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
   });
 
+  it('stops one player opening room after room', async () => {
+    const statuses = async (sub: string, count: number) => {
+      const headers = { Authorization: `Bearer ${await mintToken({ sub })}` };
+      const all: number[] = [];
+      for (let i = 0; i < count; i++) all.push((await post('/rooms', { headers })).status);
+      return all;
+    };
+    expect(await statuses('greedy', 21)).toEqual([...Array<number>(20).fill(201), 429]);
+    expect(await statuses('patient', 1)).toEqual([201]);
+  });
+
   it('knows no other routes', async () => {
     expect((await exports.default.fetch(new Request(`${BASE}/`))).status).toBe(404);
     expect((await exports.default.fetch(new Request(`${BASE}/rooms`))).status).toBe(404);

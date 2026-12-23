@@ -16,6 +16,8 @@ export function createAuth(db: Db, { baseURL, secret, google }: Options) {
     baseURL,
     secret,
     telemetry: { enabled: false },
+    // Set by Cloudflare. Visitors can put anything in the others.
+    advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     // Long, because a guest who is signed out has lost their games.
     session: { expiresIn: 180 * 86_400 },
     database: drizzleAdapter(db, { provider: 'pg', schema, transaction: true }),

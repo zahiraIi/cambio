@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cambio",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "ratelimits": [{ "name": "NEW_GUESTS", "namespace_id": "8102", "simple": { "limit": 10, "period": 60 } }],
+  // Secrets, set with `wrangler secret put`: DATABASE_URL, BETTER_AUTH_SECRET, GAME_TOKEN_SECRET, WEBHOOK_SECRET,
+  // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
+  "vars": { "BETTER_AUTH_URL": "https://cambio.zahiral1.workers.dev" },
+  "observability": { "enabled": true }
+}
