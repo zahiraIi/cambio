@@ -5,9 +5,9 @@ Multiplayer Cambio card game, designed to run on free hosting tiers.
 | Project | Path | Status |
 |---|---|---|
 | Rules engine | `packages/engine` | Built and tested |
-| Real-time server (Cloudflare Durable Objects) | `apps/realtime` | Built and tested, not deployed |
-| Game table (Next.js) | `apps/web` | Playable locally against bots |
-| Accounts (Better Auth, Postgres) | `apps/web` | Guest and Google sign-in, profile. Built and tested, not deployed |
+| Real-time server (Cloudflare Durable Objects) | `apps/realtime` | Live at `cambio-realtime.zahiral1.workers.dev` |
+| Game table (Next.js) | `apps/web` | Live at https://cambio.zahiral1.workers.dev, against bots |
+| Accounts (Better Auth, Postgres) | `apps/web` | Guest sign-in and profile are live. Google sign-in needs its key |
 
 ## Test
 
@@ -47,11 +47,20 @@ Guests work without this. To turn on **Continue with Google**:
 2. Under **Authorized redirect URIs**, add `http://localhost:3000/api/auth/callback/google`.
 3. Put the client ID and secret in `apps/web/.env.development.local`, then restart `pnpm playtest`.
 
-### Accounts in production
+## Deploy
 
-Set `DATABASE_URL` (Neon), `BETTER_AUTH_URL` (the site's address), `BETTER_AUTH_SECRET`, `GAME_TOKEN_SECRET`, `WEBHOOK_SECRET` and the
-Google keys. The two game secrets must match the real-time server's, whose `WEB_API_URL` must be the site's address. Run
-`pnpm --filter @cambio/web db:migrate` with `DATABASE_URL` set before each release that adds a file to `apps/web/drizzle`.
+Both servers run on Cloudflare Workers and accounts are in Neon. With `wrangler` logged in:
+
+```bash
+pnpm --filter @cambio/realtime run deploy
+pnpm --filter @cambio/web run deploy
+```
+
+- After adding a file to `apps/web/drizzle`, first run `pnpm --filter @cambio/web db:migrate` with `DATABASE_URL` set to the live database.
+- Secrets are set with `wrangler secret put NAME` in each app's folder. `GAME_TOKEN_SECRET` and `WEBHOOK_SECRET` must match in both.
+  The site also has `DATABASE_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- For Google sign-in on the live site, the redirect URI is `https://cambio.zahiral1.workers.dev/api/auth/callback/google`.
+- To test the live database driver, set `TEST_DATABASE_URL` to a throwaway Neon branch and run the web tests. They delete everything in it.
 
 ## Run the real-time server
 

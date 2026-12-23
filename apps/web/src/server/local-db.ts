@@ -10,5 +10,9 @@ export async function openLocal(folder?: string): Promise<Db> {
   if (folder) mkdirSync(folder, { recursive: true });
   const db = drizzle(new PGlite(folder), { schema });
   await migrate(db, { migrationsFolder: 'drizzle' });
-  return db;
+  return Object.assign(db, {
+    atomic: (queries: Parameters<Db['atomic']>[0]) => db.transaction(async (tx) => {
+      for (const query of queries(tx)) await query;
+    }),
+  });
 }

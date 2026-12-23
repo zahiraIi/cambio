@@ -1,26 +1,27 @@
-import { neon, Pool } from '@neondatabase/serverless';
-import { drizzle as overHttp } from 'drizzle-orm/neon-http';
-import { drizzle as overSocket } from 'drizzle-orm/neon-serverless';
+import { neon } from '@neondatabase/serverless';
+import type { BatchItem } from 'drizzle-orm/batch';
+import { drizzle } from 'drizzle-orm/neon-http';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import * as schema from './schema.ts';
 
-export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
+type Tables = PgDatabase<PgQueryResultHKT, typeof schema>;
+type Batch = [BatchItem<'pg'>, ...BatchItem<'pg'>[]];
+export type Db = Tables & {
+  /** Runs every query, or none if one fails. They cannot use each other's results. */
+  atomic: (queries: (db: Tables) => Batch) => Promise<void>;
+};
 
 /**
- * Neon, for Cloudflare Workers, where one request may not use a connection another opened. Queries are
- * single HTTP requests. A transaction opens a connection of its own and closes it.
+ * Neon, one HTTP request per query or batch. On Cloudflare Workers a connection cannot outlive the request that
+ * opened it, so there is nothing to gain from holding one.
  */
 export function openNeon(url: string): Db {
-  const db = overHttp(neon(url), { schema }) as unknown as Db;
-  db.transaction = async (run, config) => {
-    const pool = new Pool({ connectionString: url, max: 1 });
-    try {
-      return await (overSocket(pool, { schema }) as unknown as Db).transaction(run, config);
-    } finally {
-      await pool.end();
-    }
-  };
-  return db;
+  const db = drizzle(neon(url), { schema });
+  return Object.assign(db as unknown as Tables, {
+    atomic: async (queries: (db: Tables) => Batch) => {
+      await db.batch(queries(db as unknown as Tables));
+    },
+  });
 }
 
 async function open(): Promise<Db> {

@@ -1,4 +1,5 @@
-import { asc, count, desc, eq, inArray, min, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, min, notExists, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { profilePatch, type ProfilePatch, randomAvatar } from '../cosmetics.ts';
 import type { Db } from './db.ts';
 import { completedMatches, linkedGuests, matchParticipants, playerProfiles } from './schema.ts';
@@ -54,13 +55,14 @@ export async function updateProfile(db: Db, userId: string, patch: ProfilePatch)
 /** Gives a guest's games to the account they signed in to, and their name and look if it is new. */
 export async function moveGuest(db: Db, guestId: string, userId: string): Promise<void> {
   if (guestId === userId) return;
-  await db.transaction(async (tx) => {
-    await tx.insert(linkedGuests).values({ guestId, userId }).onConflictDoNothing();
-    await tx.update(matchParticipants).set({ userId }).where(eq(matchParticipants.userId, guestId));
-    if (!await findProfile(tx, userId)) {
-      await tx.update(playerProfiles).set({ userId }).where(eq(playerProfiles.userId, guestId));
-    }
-  });
+  const own = alias(playerProfiles, 'own');
+  await db.atomic((tx) => [
+    tx.insert(linkedGuests).values({ guestId, userId }).onConflictDoNothing(),
+    tx.update(matchParticipants).set({ userId }).where(eq(matchParticipants.userId, guestId)),
+    tx.update(playerProfiles).set({ userId }).where(and(
+      eq(playerProfiles.userId, guestId), notExists(tx.select().from(own).where(eq(own.userId, userId))),
+    )),
+  ]);
 }
 
 export async function getStats(db: Db, userId: string, timeZone: string, now = new Date()): Promise<Stats> {

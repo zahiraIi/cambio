@@ -20,7 +20,7 @@ export function createAuth(db: Db, { baseURL, secret, google }: Options) {
     advanced: { ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] } },
     // Long, because a guest who is signed out has lost their games.
     session: { expiresIn: 180 * 86_400 },
-    database: drizzleAdapter(db, { provider: 'pg', schema, transaction: true }),
+    database: drizzleAdapter(db, { provider: 'pg', schema, transaction: false }),
     socialProviders: google ? {
       google: {
         ...google,

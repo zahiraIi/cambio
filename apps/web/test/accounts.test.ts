@@ -219,7 +219,7 @@ describe('match results', () => {
   });
 
   it('refuses a missing or wrong signature, or a changed body', async () => {
-    const body = JSON.stringify(report('m1', []));
+    const body = JSON.stringify(report('m1', [{ score: 1, placement: 1 }]));
     expect((await post(body, '')).status).toBe(401);
     expect((await post(body, 'zz')).status).toBe(401);
     expect((await post(`${body} `, sign(body))).status).toBe(401);
@@ -229,6 +229,15 @@ describe('match results', () => {
   it('refuses a signed body it does not understand', async () => {
     expect((await post('not json')).status).toBe(400);
     expect((await post('{}')).status).toBe(400);
+  });
+
+  it('saves all of a result or none of it', async () => {
+    const twice = report('m1', [{ score: 1, placement: 1 }]);
+    await expect(db.atomic((tx) => [
+      tx.insert(schema.completedMatches).values({ ...twice, mode: 'casual', finishedAt: new Date() }),
+      tx.insert(schema.matchParticipants).values({ ...twice.participants[0]!, matchId: 'no such match' }),
+    ])).rejects.toThrow();
+    expect(await db.select().from(schema.completedMatches)).toEqual([]);
   });
 
   it('accepts a player whose account is gone', async () => {

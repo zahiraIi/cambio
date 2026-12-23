@@ -24,7 +24,7 @@ const reportSchema = z.object({
     finalScore: z.int(),
     placement: z.int().min(1),
     calledCambio: z.boolean(),
-  })).max(6),
+  })).min(1).max(6),
 });
 type Report = z.infer<typeof reportSchema>;
 
@@ -52,15 +52,18 @@ export async function receiveMatch(request: Request, db: Db, secret: string): Pr
 }
 
 async function saveMatch(db: Db, { participants, ...match }: Report): Promise<void> {
-  await db.transaction(async (tx) => {
-    const added = await tx.insert(completedMatches).values(match).onConflictDoNothing().returning({ id: completedMatches.matchId });
-    if (!added.length || !participants.length) return;
-    const ids = participants.flatMap(({ userId }) => userId ?? []);
-    const owners = new Map<string, string>();
-    for (const { id } of await tx.select({ id: user.id }).from(user).where(inArray(user.id, ids))) owners.set(id, id);
-    for (const { guestId, userId } of await tx.select().from(linkedGuests).where(inArray(linkedGuests.guestId, ids))) owners.set(guestId, userId);
-    await tx.insert(matchParticipants).values(participants.map((seat) => ({
-      ...seat, matchId: match.matchId, userId: owners.get(seat.userId ?? '') ?? null,
-    })));
-  });
+  const ids = participants.flatMap(({ userId }) => userId ?? []);
+  const [current, moved] = await Promise.all([
+    db.select({ id: user.id }).from(user).where(inArray(user.id, ids)),
+    db.select().from(linkedGuests).where(inArray(linkedGuests.guestId, ids)),
+  ]);
+  const owners = new Map([
+    ...current.map(({ id }) => [id, id] as const), ...moved.map(({ guestId, userId }) => [guestId, userId] as const),
+  ]);
+  const seats = participants.map((seat) => ({ ...seat, matchId: match.matchId, userId: owners.get(seat.userId ?? '') ?? null }));
+  // If an account goes away in between, this fails as a whole and the game server sends the result again.
+  await db.atomic((tx) => [
+    tx.insert(completedMatches).values(match).onConflictDoNothing(),
+    tx.insert(matchParticipants).values(seats).onConflictDoNothing(),
+  ]);
 }

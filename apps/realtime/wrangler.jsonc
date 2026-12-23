@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "cambio-realtime",
+  "workers_dev": true,
+  "preview_urls": false,
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   // Without this, a Worker cannot reach another on the same account's workers.dev address, where the site is.
