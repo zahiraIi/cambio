@@ -97,3 +97,12 @@ a.button { display: inline-grid; place-items: center; text-decoration: none; }
 .sign-in .panel .big-face { justify-self: center; }
 .sign-in .panel h2 { margin: 0; }
 .sign-in .field { text-align: left; }
+
+/* Privacy */
+.privacy { padding: 24px; line-height: 1.55; }
+.privacy h2 { margin: 24px 0 6px; }
+.privacy p { margin: 12px 0 0; }
+.privacy h2 + p { margin-top: 0; }
+.privacy ul { margin: 0; padding-left: 20px; }
+.privacy li { padding: 4px 0; }
+.privacy .note { color: var(--soft); font-size: 14px; }

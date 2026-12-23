@@ -51,6 +51,7 @@ export function SignIn({ hasGoogle, isGuest, hasFailed, table }: Props) {
           : <button className="button" disabled={isBusy} onClick={playAsGuest}>Play as guest</button>}
         <p className="problem" role="alert">{problem}</p>
         {!isGuest && <p className="foot">Guests can sign in later and keep their games.</p>}
+        <p className="foot"><Link href="/privacy">Privacy</Link></p>
       </section>
     </main>
   );
