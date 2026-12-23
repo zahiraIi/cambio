@@ -3,7 +3,7 @@ import {
   applyCommand, createRoom, decideTurn, type EngineCommand, projectForSeat, type RoomState, type SeatView,
 } from '@cambio/engine';
 import { describe as group, expect, it } from 'vitest';
-import { alertFor, buttonsFor, clickOn, describe, promptFor } from '../src/game/rules.ts';
+import { alertFor, buttonsFor, clickOn, describe, promptFor, snapHint, whyNot } from '../src/game/rules.ts';
 
 const step = (s: RoomState, seatId: string | null, cmd: object, nowMs = 0): RoomState => {
   const full = { clientCmdId: randomUUID(), expectedSeq: s.seq, ...cmd } as unknown as EngineCommand;
@@ -162,4 +162,30 @@ it('has words for every state of a real match', () => {
     buttonsFor(view);
   }
   expect(promptFor(view, null)).toMatch(/win/);
+});
+
+group('snapping messages', () => {
+  const open = step(drawing('2', 'H'), 'ana', { type: 'DISCARD_DRAWN', useAbility: false });
+
+  it('warn whoever is next to snap before drawing', () => {
+    expect(snapHint(see(playing()))).toBe('');
+    expect(snapHint(see(open, 'ana'))).toBe('Snap open. Tap any card you think is a 2');
+    expect(snapHint(see(open, 'ben'))).toBe('Snap open. Tap any card you think is a 2, before you draw');
+    const drawn = click(open, 'ben', { kind: 'deck' });
+    expect(snapHint(see(drawn, 'ana'))).toBe('Snap open. Tap any card you think is a 2');
+    expect(snapHint(see(drawn, 'ben'))).toBe('You’ve drawn, so you can’t snap until you play that card');
+  });
+
+  it('say who got there first', () => {
+    const entry = { seq: 1, type: 'SNAPPED', atMs: 0, seatId: 'ben' } as const;
+    expect(whyNot(see(open), 'SNAP_REJECTED', [entry])).toBe('ben snapped first.');
+    expect(whyNot(see(open), 'SNAP_REJECTED', [entry, { ...entry, type: 'DISCARDED' }])).toBe('Too late to snap that one.');
+    expect(whyNot(see(open), 'SOMETHING_ELSE', [])).toBe('You can’t do that right now.');
+  });
+
+  it('do not claim a penalty card when none was taken', () => {
+    const missed = { seq: 1, type: 'SNAP_FAILED', atMs: 0, seatId: 'ana', target: { seatId: 'ana', slotIndex: 1 } } as const;
+    expect(describe(see(open), { ...missed, ownSlotIndex: 4 })).toBe('You miss a snap on your card 2 and take a penalty card');
+    expect(describe(see(open), missed)).toBe('You miss a snap on your card 2');
+  });
 });

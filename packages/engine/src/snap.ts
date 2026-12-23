@@ -2,13 +2,14 @@ import { drawFromDeck, endPeeksOn, findSeat, log, placeOnDiscard } from './cards
 import type { CommandOf, EngineEvent, RejectReason } from './protocol.ts';
 import { endTurn, enterPhase, showdown } from './turns.ts';
 import type { RoomState, Seat, SlotRef } from './types.ts';
-import { MAX_SLOTS } from './types.ts';
+import { MAX_SLOTS, SNAP_PAUSE_MS } from './types.ts';
 
 const cardCount = (seat: Seat): number => seat.slots.filter((card) => card !== null).length;
 
 /**
  * Snaps race on `discardSeq`: commands are applied one at a time, so the first valid one claims
- * the window and later ones are rejected. Only a wrong rank is penalised.
+ * the window and later ones are rejected. Only a wrong rank is penalised, and with a full hand, which
+ * has no room for a penalty card, there is one guess for each discard.
  */
 export function snapAttempt(
   draft: RoomState, cmd: CommandOf<'SNAP_ATTEMPT'>, snapperId: string, nowMs: number,
@@ -20,7 +21,10 @@ export function snapAttempt(
   }
   if (draft.drawn?.seatId === snapperId) return 'FINISH_DRAW_FIRST';
   const snapper = findSeat(draft, snapperId)!;
-  if (cardCount(snapper) >= MAX_SLOTS) return 'HAND_FULL';
+  const miss = draft.snapMisses?.[snapperId];
+  if (miss && nowMs < miss.untilMs) return 'SNAP_PAUSED';
+  const isFull = cardCount(snapper) >= MAX_SLOTS;
+  if (isFull && miss?.discardSeq === cmd.discardSeq) return 'HAND_FULL';
 
   const target: SlotRef = { seatId: cmd.targetSeatId, slotIndex: cmd.targetSlotIndex };
   const owner = findSeat(draft, target.seatId);
@@ -30,9 +34,10 @@ export function snapAttempt(
   if (card.id !== cmd.targetCardId) return 'SNAP_REJECTED';
 
   if (card.rank !== snapWindow.rank) {
-    const penaltySlot = takePenalty(draft, snapper, events, nowMs);
+    const penalty = isFull ? {} : { ownSlotIndex: takePenalty(draft, snapper, events, nowMs) };
+    draft.snapMisses = { ...draft.snapMisses, [snapperId]: { discardSeq: cmd.discardSeq, untilMs: nowMs + SNAP_PAUSE_MS } };
     log(draft, events, nowMs, {
-      type: 'SNAP_FAILED', seatId: snapperId, target, ownSlotIndex: penaltySlot,
+      type: 'SNAP_FAILED', seatId: snapperId, target, ...penalty,
     });
     return null;
   }

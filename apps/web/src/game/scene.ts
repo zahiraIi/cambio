@@ -262,7 +262,7 @@ export class Scene {
           }
           break;
         case 'SNAP_FAILED': {
-          const penalty = cardAt({ seatId: event.seatId!, slotIndex: event.ownSlotIndex! });
+          const penalty = event.ownSlotIndex !== undefined && cardAt({ seatId: event.seatId!, slotIndex: event.ownSlotIndex });
           if (penalty) effects.set(penalty, { ...GLIDE, duration: 620, delay: 620, lift: 110 });
           break;
         }

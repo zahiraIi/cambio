@@ -1,16 +1,17 @@
 'use client';
 
-import { MAX_SEATS, MIN_SEATS, type MoveLogEntry, type SeatView, type SlotRef } from '@cambio/engine';
+import { MAX_SEATS, MIN_SEATS, SNAP_PAUSE_MS, type MoveLogEntry, type SeatView, type SlotRef } from '@cambio/engine';
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Me, themeOf } from '../cosmetics.ts';
 import { Avatar } from './Avatar.tsx';
 import { Connection, type GameOptions } from './connection.ts';
-import { CARD, type Layout, project, slotPlace, TALL, WIDE } from './layout.ts';
+import { CARD, type Layout, project, SHORT, SHORT_SCREEN, slotPlace, TALL, WIDE } from './layout.ts';
 import {
-  alertFor, buttonsFor, clickOn, describe, hostOf, type Move, nameOf, promptFor, REASONS, tagFor, type Target, type Tone,
+  alertFor, buttonsFor, clickOn, describe, hostOf, type Move, nameOf, promptFor, snapHint, tagFor, type Target, type Tone, whyNot,
 } from './rules.ts';
 import { RulesButton } from './RulesSheet.tsx';
 import { Scene } from './scene.ts';
+import { TurnPhone } from './TurnPhone.tsx';
 import { WaitingRoom } from './WaitingRoom.tsx';
 
 const TAG_MS = 2600;
@@ -70,6 +71,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const [isConnected, setIsConnected] = useState(true);
   const [note, showNote] = useBrief<string>(NOTE_MS);
   const [alert, showAlert] = useBrief<string>(ALERT_MS);
+  const [miss, showMiss] = useBrief<MoveLogEntry>(SNAP_PAUSE_MS);
   const [layout, setLayout] = useState<Layout>(WIDE);
   const [zoom, setZoom] = useState(1);
   const [isLogOpen, setIsLogOpen] = useState(false);
@@ -81,7 +83,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     const area = areaRef.current!;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = area;
-      const next = width / height < 1.05 ? TALL : WIDE;
+      const next = matchMedia(SHORT_SCREEN).matches ? SHORT : width / height < 1.05 ? TALL : WIDE;
       setLayout(next);
       setZoom(Math.min(width / next.width, height / next.height));
     };
@@ -101,6 +103,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     const isShown = (cardId: string) => (shownUntil.current.get(cardId) ?? 0) > Date.now();
     let latest: SeatView | null = null;
     let tagKey = 0;
+    let recent: MoveLogEntry[] = [];
 
     const onView = (next: SeatView, events: MoveLogEntry[], isSnapshot: boolean, nowAway: string[]) => {
       for (const seat of next.seats) {
@@ -124,12 +127,14 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
         || latest.ability?.ability !== next.ability?.ability;
       if (isNewStep) setChosen(null);
       latest = next;
+      recent = [...(isSnapshot ? [] : recent), ...events].slice(-20);
       scene.current!.update(next, isSnapshot ? [] : events, isShown);
       setView(next);
       setAway(nowAway);
       setLog((old) => (isSnapshot ? events : [...old, ...events]));
       if (isSnapshot) return;
       for (const event of events) {
+        if (event.type === 'SNAP_FAILED' && event.seatId === next.viewerSeatId) showMiss(event);
         const tag = tagFor(event);
         if (tag && event.seatId) {
           const { seatId } = event;
@@ -152,7 +157,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
         if (isAskingAgain.current) move.current(next);
         else setAgain({ room: next, seatId });
       },
-      onRefused: (reason) => showNote(REASONS[reason] ?? 'You can’t do that right now.'),
+      onRefused: (reason) => showNote(whyNot(latest, reason, recent)),
       onConnected: setIsConnected,
       onEnded: (reason) => leave.current(reason),
     });
@@ -209,10 +214,8 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     return view.seats.length > 1 ? 'Start when everyone’s here' : 'Invite someone, or start with bots';
   };
 
-  const canSnap = view?.snap?.open && ['DRAW', 'DECIDE', 'ABILITY'].includes(view.phase)
-    && view.drawn?.seatId !== view.viewerSeatId;
   return (
-    <main className={`game${isReduced ? ' calm' : ''}`} style={themeOf(me)}>
+    <main className={`game${isReduced ? ' calm' : ''}${isWaiting ? ' lobby' : ''}`} style={themeOf(me)}>
       <header>
         <strong className="logo">Cambio</strong>
         {!isWaiting && <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>}
@@ -238,14 +241,25 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
           ))}
         </div>
         {isWaiting && <WaitingRoom {...{ room, view, away, settings, onChange }} />}
+        {miss && (
+          <div className="miss" role="alertdialog" aria-label="Wrong card" key={miss.seq}>
+            <div>
+              <strong>Wrong card</strong>
+              <p>{miss.ownSlotIndex === undefined ? 'That one didn’t match.' : 'That one didn’t match, so you take an extra card.'}</p>
+              <span className="wait" style={{ animationDuration: `${SNAP_PAUSE_MS}ms` }} />
+            </div>
+          </div>
+        )}
         <div className="alert" role="status">{alert && <span key={alert}>{alert}</span>}</div>
       </div>
 
       <footer>
-        <p className="prompt" role="status">{prompt()}</p>
-        <p className="hint">
-          {!isConnected ? 'Connection lost. Reconnecting' : note ?? (canSnap ? `Snap open. Click any card you think matches the ${view.snap!.rank === 'JOKER' ? 'joker' : view.snap!.rank}` : '')}
-        </p>
+        <div className="words">
+          <p className="prompt" role="status">{prompt()}</p>
+          <p className="hint">
+            {!isConnected ? 'Connection lost. Reconnecting' : note ?? (view ? snapHint(view) : '')}
+          </p>
+        </div>
         <div className="buttons">
           {view && buttonsFor(view).map(({ text, move, isMain }) => (
             <button key={text} className={`button${isMain ? ' main' : ''}`} onClick={() => send(move)}>{text}</button>
@@ -259,6 +273,8 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
           )}
         </div>
       </footer>
+
+      {view && !isWaiting && <TurnPhone />}
 
       {isLogOpen && view && (
         <aside aria-label="Moves">
@@ -279,7 +295,7 @@ function Plate({ view, seat, layout, order, tag }: {
   const place = slotPlace(layout, order, view.seats.length, 0, 4);
   const half = CARD.height * place.scale / 2;
   const centreX = isMine ? 0 : layout.opponents[view.seats.length - 1]![order - 1]!.x;
-  const at = project(layout, { x: centreX, y: isMine ? place.y + half + 6 : place.y - half - 4 });
+  const at = project(layout, isMine && layout.myPlate ? layout.myPlate : { x: centreX, y: isMine ? place.y + half + 6 : place.y - half - 4 });
   const isActing = (view.give ? view.give.fromSeatId : view.turnSeatId) === seat.seatId;
   const result = view.result;
   const hasWon = result?.winners.includes(seat.seatId);

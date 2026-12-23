@@ -56,8 +56,9 @@ export function RulesButton({ className, isPlaying = false }: { className: strin
 
           <h3>Snapping</h3>
           <ul>
-            <li>When a card is discarded, anyone can click a card of the same rank to throw it away too. The first to do it wins the snap.</li>
-            <li>Get it wrong and you take an extra card.</li>
+            <li>When a card is discarded, anyone can tap a card of the same rank to throw it away too. The first correct one wins, and only one snap counts for each discard.</li>
+            <li>Get it wrong and you take an extra card, and wait 3 seconds before you can try again.</li>
+            <li>Snap before you draw. Once you’re holding a new card, you have to play it first.</li>
             <li>Snap someone else’s card and you give them one of yours.</li>
             <li>Get rid of your last card and you win at once.</li>
           </ul>

@@ -30,6 +30,8 @@ correctly but nothing visibly moved, so swaps were easy to miss.
 - A card is one element for its whole life, keyed by `cardId`, so it always travels from where it was. The new state applies at once, and motion never blocks a click.
 - Draws and discards arc and flip. Snaps are carried by a visible hand. Swapped cards cross on lit paths, and both places stay marked. Peeked cards lift towards whoever is looking.
 - Bots wait longer after a swap, snap or peek, so it can be followed.
+- Phones held upright are asked to turn sideways, where cards are bigger. They may decline. Sideways, the table fills the screen and names, prompts and buttons sit in its corners.
+- A wrong snap covers the table with “Wrong card” for 3 seconds, so further taps cannot land on a card.
 - Motion is part of the game, so there is no switch for it. It is calmed only for people whose device asks for reduced motion.
 
 ## Non-goals

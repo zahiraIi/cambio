@@ -5,6 +5,9 @@ export interface Point { x: number; y: number }
 /** Where a card rests. `x` and `y` lie on the table, measured from its centre. `z` is height above it. */
 export interface Place extends Point { z: number; turn: number; scale: number; tilt: number }
 
+/** Where an opponent's cards are centred. They lie two by two unless `isRow`. */
+export interface Spot extends Point { scale?: number; isRow?: true }
+
 export interface Layout {
   width: number;
   height: number;
@@ -19,7 +22,9 @@ export interface Layout {
   mine: { y: number; scale: number; pitch: number; maxWidth: number };
   seatScale: number;
   /** Opponents' positions, clockwise from the viewer's left, by how many there are. */
-  opponents: Record<number, Point[]>;
+  opponents: Record<number, Spot[]>;
+  /** Where the viewer's name goes, if not under their cards. */
+  myPlate?: Point;
 }
 
 export const WIDE: Layout = {
@@ -39,7 +44,7 @@ export const WIDE: Layout = {
 };
 
 export const TALL: Layout = {
-  width: 600, height: 860, centreY: 425, tilt: 26, perspective: 1400,
+  width: 600, height: 890, centreY: 425, tilt: 26, perspective: 1400,
   felt: { width: 580, height: 800, radius: 230 },
   deck: { x: -48, y: 20 }, discard: { x: 48, y: 20 },
   myDrawn: { x: 0, y: 165, z: 60, turn: 0, scale: 1, tilt: -16 },
@@ -53,6 +58,26 @@ export const TALL: Layout = {
     5: [{ x: -215, y: 0 }, { x: -205, y: -270 }, { x: 0, y: -320 }, { x: 205, y: -270 }, { x: 215, y: 0 }],
   },
 };
+
+/** For a phone held sideways, where height is precious: names and buttons go in the corners. */
+export const SHORT: Layout = {
+  width: 1060, height: 500, centreY: 258, tilt: 18, perspective: 1500,
+  felt: { width: 1010, height: 490, radius: 215 },
+  deck: { x: -54, y: 2 }, discard: { x: 54, y: 2 },
+  myDrawn: { x: 290, y: 28, z: 60, turn: 0, scale: 1.1, tilt: -14 },
+  mine: { y: 160, scale: 1.3, pitch: 117, maxWidth: 640 },
+  seatScale: 0.68,
+  opponents: {
+    1: [{ x: 0, y: -148, scale: 0.92, isRow: true }],
+    2: [{ x: -230, y: -148, scale: 0.8, isRow: true }, { x: 230, y: -148, scale: 0.8, isRow: true }],
+    3: [{ x: -385, y: -55 }, { x: 0, y: -158, isRow: true }, { x: 385, y: -55 }],
+    4: [{ x: -410, y: -55 }, { x: -200, y: -130 }, { x: 200, y: -130 }, { x: 410, y: -55 }],
+    5: [{ x: -430, y: -55 }, { x: -215, y: -130 }, { x: 0, y: -154 }, { x: 215, y: -130 }, { x: 430, y: -55 }],
+  },
+  myPlate: { x: -400, y: 60 },
+};
+/** Matches the media query in globals.css. */
+export const SHORT_SCREEN = '(orientation: landscape) and (max-height: 500px)';
 
 const GAP = 8;
 
@@ -73,9 +98,9 @@ export function slotPlace(
     return { x: (slotIndex - (slotCount - 1) / 2) * pitch, y: layout.mine.y, z: 26, turn: 0, scale, tilt: -22 };
   }
   const centre = layout.opponents[seatCount - 1]![order - 1]!;
-  const { column, row } = gridCell(slotIndex);
-  const columns = Math.max(2, Math.ceil(slotCount / 2));
-  const scale = layout.seatScale;
+  const { column, row } = centre.isRow ? { column: slotIndex, row: 0.5 } : gridCell(slotIndex);
+  const columns = centre.isRow ? slotCount : Math.max(2, Math.ceil(slotCount / 2));
+  const scale = centre.scale ?? layout.seatScale;
   return {
     x: centre.x + (column - (columns - 1) / 2) * (CARD.width * scale + GAP),
     y: centre.y + (row - 0.5) * (CARD.height * scale + GAP),

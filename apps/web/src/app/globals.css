@@ -167,3 +167,52 @@ button { cursor: pointer; touch-action: manipulation; }
   .prompt { font-size: 17px; } .button { padding: 0 16px; font-size: 15px; }
   .name, .tag { font-size: 20px; } .name b { font-size: 18px; }
 }
+
+/* After a wrong snap. It covers the table, so a second tap cannot land on a card. */
+.miss { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: #0008; cursor: default; }
+.miss > div { width: min(320px, calc(100% - 32px)); padding: 20px 24px; border-radius: 14px; background: var(--red); color: #fff; text-align: center; box-shadow: 0 16px 50px #000b; animation: pop .2s ease-out; }
+.miss strong { font-size: 26px; line-height: 1.2; font-weight: 800; }
+.miss p { margin: 4px 0 14px; }
+.wait { display: block; height: 6px; border-radius: 3px; background: #fff; transform-origin: 0 50%; animation: wait linear forwards; }
+@keyframes wait { to { transform: scaleX(0); } }
+
+/* Phones held upright */
+.turn-phone { display: none; }
+@media (orientation: portrait) and (max-width: 640px) and (pointer: coarse) {
+  .turn-phone { position: fixed; inset: 0; z-index: 6; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; background: var(--room); text-align: center; }
+  .turn-phone h2 { margin: 0; font-size: 26px; }
+  .turn-phone p { max-width: 300px; margin: 0 0 12px; color: var(--soft); }
+  .turn-phone svg { width: 130px; color: var(--gold); }
+  .turn-phone rect, .turn-phone path { transform-origin: 60px 55px; animation: turn 2.4s ease-in-out infinite; }
+}
+@keyframes turn { 0%, 25% { rotate: 0deg; } 55%, 100% { rotate: 90deg; } }
+
+/* Phones held sideways: the table fills the screen, and everything else sits in its corners. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .game:not(.lobby) { position: relative; grid-template-rows: minmax(0, 1fr); }
+  .game:not(.lobby) .area { grid-row: 1; }
+  .game:not(.lobby) header { position: absolute; z-index: 3; inset: 0 0 auto; padding: 4px 6px; pointer-events: none; }
+  .game:not(.lobby) header > * { pointer-events: auto; }
+  .game:not(.lobby) header .quiet { font-size: 14px; }
+  .game:not(.lobby) header .quiet:last-child { order: -1; margin-right: auto; }
+  .game:not(.lobby) .logo { display: none; }
+  .game:not(.lobby) footer { position: absolute; z-index: 3; inset: auto 0 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 10px 10px; text-align: left; pointer-events: none; }
+  .game:not(.lobby) footer > * { pointer-events: auto; }
+  .game:not(.lobby) .prompt { font-size: 14px; line-height: 1.2; }
+  .game:not(.lobby) .hint { font-size: 12px; line-height: 1.2; }
+  .game:not(.lobby) .words { width: 21vw; text-shadow: 0 1px 4px #000; pointer-events: none; }
+  .game:not(.lobby) .buttons { width: 21vw; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px; min-height: 0; margin: 0; }
+  .game .hint { min-height: 0; }
+  .plate:not(.mine) .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+  .game .button { min-height: 44px; padding: 4px 10px; font-size: 14px; line-height: 1.2; }
+  .game .name { font-size: 20px; } .game .name b { font-size: 17px; } .game .tag { font-size: 18px; }
+  .game .alert { left: 20%; right: 20%; }
+  .game aside { top: 46px; bottom: 10px; }
+  .lobby header { padding: 0 10px; }
+  .lobby footer { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 12px 8px; }
+  .lobby .buttons { min-height: 0; margin: 0; }
+  .lobby .waiting .panel { width: min(620px, 100%); padding: 12px 20px; grid-template-columns: 1fr 1fr; align-items: center; column-gap: 24px; }
+  .lobby .waiting .panel > :is(p, .code, .button) { grid-column: 1; }
+  .lobby .waiting ul { grid-column: 2; grid-row: 1 / span 4; }
+  .lobby .waiting .options { grid-column: 1 / -1; }
+}

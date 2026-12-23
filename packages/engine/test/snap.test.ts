@@ -77,6 +77,15 @@ describe('penalties', () => {
     expectFullDeck(r.nextState);
   });
 
+  it('makes only that player wait before trying again', () => {
+    const s = opened(FIVES, ['9C', '9D']);
+    const missed = run(s, 's2', snap(s, 's2', 1)).nextState;
+    rejects(missed, 's2', snap(missed, 's2', 2), 'SNAP_PAUSED', NOW + 2999);
+    rejects(missed, 's2', snap(missed, 's2', 0), 'SNAP_PAUSED', NOW + 2999);
+    expect(run(missed, 's2', snap(missed, 's2', 0), NOW + 3000).nextState.snapWindow!.claimed).toBe(true);
+    expect(run(missed, 's1', snap(missed, 's1', 0)).nextState.snapWindow!.claimed).toBe(true);
+  });
+
   it('never extends the turn with a penalty', () => {
     const s = opened(FIVES, ['9C']);
     const next = run(s, 's2', snap(s, 's2', 1), NOW + 900).nextState;
@@ -117,10 +126,22 @@ describe('rejected snaps', () => {
     rejects(s, 'ghost', snap(s, 's0', 0), 'NOT_SEATED');
   });
 
-  it('rejects at eight cards', () => {
+  describe('with eight cards', () => {
     const full = ['5H', 'AH', '2H', '3H', '4H', '6H', '7H', '8H'];
-    const s = opened([full, FIVES[1]!]);
-    rejects(s, 's0', snap(s, 's0', 0), 'HAND_FULL');
+    it('still lets a player snap', () => {
+      const s = opened([full, FIVES[1]!]);
+      expect(hand(run(s, 's0', snap(s, 's0', 0)).nextState, 's0')[0]).toBe('-');
+    });
+
+    it('allows one wrong guess for each discard, which costs no card', () => {
+      const s = opened([full, FIVES[1]!], ['6C']);
+      const r = run(s, 's0', snap(s, 's0', 1));
+      expect(hand(r.nextState, 's0')).toEqual(full);
+      expect(entries(r)).toMatchObject([{ type: 'SNAP_FAILED', seatId: 's0' }]);
+      rejects(r.nextState, 's0', snap(s, 's0', 0), 'HAND_FULL', NOW + 20_000);
+      const next = script(r.nextState, ['s1', draw], ['s1', toss]);
+      expect(hand(run(next, 's0', snap(next, 's0', 5), NOW + 20_000).nextState, 's0')[5]).toBe('-');
+    });
   });
 
   it('rejects while holding a drawn card', () => {

@@ -1,7 +1,7 @@
 import { decideSnap, decideTurn, observe, type BotMemory } from '../src/bot.ts';
 import { projectForSeat } from '../src/projection.ts';
 import type { Difficulty, RoomState } from '../src/types.ts';
-import type { Move, Rng } from './random.ts';
+import { type Move, mustWait, type Rng } from './random.ts';
 
 /** Drives bots as a host would: observe every state, and consider each snap window once. */
 export class BotTable {
@@ -28,6 +28,8 @@ export class BotTable {
     if (s.snapWindow && s.phase !== 'GIVE') {
       for (const seat of order) {
         if (this.consideredSnap.get(seat) === s.snapWindow.discardSeq) continue;
+        // Real bots never miss, but here random moves are made for them too.
+        if (mustWait(s, s.seats.find((x) => x.seatId === seat)!, nowMs)) continue;
         this.consideredSnap.set(seat, s.snapWindow.discardSeq);
         const cmd = decideSnap(
           projectForSeat(s, seat, nowMs), this.memory(seat), this.difficulties[seat]!, this.rng,

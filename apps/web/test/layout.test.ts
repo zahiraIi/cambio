@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD, type Layout, type Place, project, slotPlace, TALL, WIDE } from '../src/game/layout.ts';
+import { CARD, type Layout, type Place, project, SHORT, slotPlace, TALL, WIDE } from '../src/game/layout.ts';
 
 const box = (p: Place) => ({
   left: p.x - CARD.width * p.scale / 2, right: p.x + CARD.width * p.scale / 2,
@@ -11,7 +11,7 @@ const overlaps = (a: Place, b: Place) => {
 };
 const flat = (at: { x: number; y: number }): Place => ({ ...at, z: 0, turn: 0, scale: 1, tilt: 0 });
 
-describe.each<[string, Layout]>([['wide', WIDE], ['tall', TALL]])('%s table', (_name, layout) => {
+describe.each<[string, Layout]>([['wide', WIDE], ['tall', TALL], ['short', SHORT]])('%s table', (_name, layout) => {
   it.each([2, 3, 4, 5, 6])('keeps every card apart and on stage with %i players', (seats) => {
     const places: Place[] = [flat(layout.deck), flat(layout.discard)];
     for (let order = 0; order < seats; order++) {
@@ -36,4 +36,17 @@ describe.each<[string, Layout]>([['wide', WIDE], ['tall', TALL]])('%s table', (_
 it('draws nearer things larger', () => {
   expect(project(WIDE, { x: 0, y: 200 }).scale).toBeGreaterThan(project(WIDE, { x: 0, y: -200 }).scale);
   expect(project(WIDE, { x: 0, y: 0 })).toEqual({ x: 640, y: 345, scale: 1 });
+});
+
+describe('a phone held sideways', () => {
+  /** Width in pixels of the viewer's cards and the others', on the given screen. */
+  const sizes = (layout: Layout, width: number, height: number, seats: number) => {
+    const zoom = Math.min(width / layout.width, height / layout.height);
+    return [0, 1].map((order) => CARD.width * slotPlace(layout, order, seats, 0, 4).scale * zoom);
+  };
+  it.each([2, 4, 6])('shows bigger cards than upright with %i players', (seats) => {
+    const upright = sizes(TALL, 390, 610, seats);
+    const sideways = sizes(SHORT, 750, 342, seats);
+    sideways.forEach((size, i) => expect(size).toBeGreaterThan(upright[i]! * 1.15));
+  });
 });

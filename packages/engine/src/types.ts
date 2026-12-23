@@ -80,6 +80,8 @@ export interface RoomState {
   ability: { kind: AbilityKind; lookedAt: SlotRef | null } | null;
   /** `discardSeq` is the `seq` of the command that made the discard. */
   snapWindow: { discardSeq: number; rank: Rank; claimed: boolean } | null;
+  /** Each player's last wrong snap. Missing in rooms saved before this was added. */
+  snapMisses?: Record<string, { discardSeq: number; untilMs: number }>;
   give: { from: string; to: SlotRef; resumePhase: Phase; resumeRemainingMs: number } | null;
   cambio: { callerSeatId: string; turnsLeft: number } | null;
   peeks: ActivePeek[];
@@ -102,5 +104,7 @@ export const INIT_LOOK_MS = 4_000;
 export const DRAW_MS = 30_000;
 export const DECIDE_MS = 30_000;
 export const ABILITY_MS = 15_000;
+/** How long a wrong snap stops that player from trying another, so a slip costs only one card. */
+export const SNAP_PAUSE_MS = 3_000;
 export const GIVE_MS = 10_000;
 export const ABILITY_PEEK_MS = 5_000;

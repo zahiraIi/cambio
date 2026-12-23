@@ -54,8 +54,15 @@ export function startMatch(o: {
 export const occupied = (seat: Seat): number[] =>
   seat.slots.flatMap((card, i) => (card ? [i] : []));
 
+/** Whether a wrong snap still stops this player from trying another. */
+export function mustWait(s: RoomState, seat: Seat, nowMs: number): boolean {
+  const miss = s.snapMisses?.[seat.seatId];
+  if (!miss) return false;
+  return nowMs < miss.untilMs || (occupied(seat).length >= 8 && miss.discardSeq === s.snapWindow?.discardSeq);
+}
+
 /** A legal move by whoever may act. Snaps are aimed at random cards, so most are penalised. */
-export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snapChance: number }): Move {
+export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snapChance: number; nowMs?: number }): Move {
   const own = (id: string) => pick(occupied(s.seats.find((x) => x.seatId === id)!), rng);
   const turn = s.turnSeatId!;
   if (s.phase === 'INIT_PEEK') {
@@ -70,7 +77,7 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
     return { seat: s.give!.from, cmd: { type: 'GIVE_CARD', ownSlotIndex: own(s.give!.from) } };
   }
   if (s.snapWindow && !s.snapWindow.claimed && rng() < o.snapChance) {
-    const snappers = s.seats.filter((x) => occupied(x).length < 8 && !(s.drawn && x.seatId === turn));
+    const snappers = s.seats.filter((x) => !mustWait(s, x, o.nowMs ?? 0) && !(s.drawn && x.seatId === turn));
     const targets = s.seats.flatMap((x) => occupied(x).map((i) => ({ x, i, card: x.slots[i]! })));
     // Half the time aim at a real match, so successful snaps are common too.
     const matches = targets.filter((t) => t.card.rank === s.snapWindow!.rank);

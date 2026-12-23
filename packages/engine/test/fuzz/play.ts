@@ -117,7 +117,7 @@ export function fuzzMatch(seed: number, seats: number, tally: Tally): void {
         if (rng() < 0.03) nowMs = Math.max(nowMs, s.deadlineMs!);
         const move = nowMs >= s.deadlineMs!
           ? TIMEOUT
-          : (rng() < 0.8 && bots?.next(s, nowMs)) || randomMove(s, rng, { cambioFrom: 40, snapChance: 0.12 });
+          : (rng() < 0.8 && bots?.next(s, nowMs)) || randomMove(s, rng, { cambioFrom: 40, snapChance: 0.12, nowMs });
         if (move === TIMEOUT) nowMs = Math.max(nowMs, s.deadlineMs!);
         const r = apply(s, move, nowMs);
         if (!r.ok) throw new Error(`legal move ${JSON.stringify(move)} rejected: ${r.reason}`);

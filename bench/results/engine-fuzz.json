@@ -1,10 +1,10 @@
 {
   "games": 12006,
-  "commands": 1404153,
-  "rejected": 151695,
-  "snaps": 49842,
-  "penalties": 64388,
-  "reshuffles": 8063,
-  "handsCleared": 558,
-  "maxCommands": 280
+  "commands": 1404710,
+  "rejected": 151690,
+  "snaps": 49887,
+  "penalties": 64727,
+  "reshuffles": 8039,
+  "handsCleared": 578,
+  "maxCommands": 310
 }

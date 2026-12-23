@@ -52,7 +52,8 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 - Wrong rank: the snapper takes one face-down penalty card that nobody sees, in the lowest empty slot, up to slot 7. The attempted card stays hidden.
 - A stale or already-won `discardSeq` is `SNAP_REJECTED`: no penalty and no state change.
 - A snap names the card it aims at (`targetCardId`). If another card has moved into that slot, it is `SNAP_REJECTED` with no penalty **(call)**.
-- A seat holding 8 cards cannot snap **(call)**. This stops penalty-free guessing and guarantees the deck can always be replenished.
+- After a wrong snap, that player alone must wait 3 seconds before trying another (`SNAP_PAUSED`), so a slip costs one card.
+- A seat holding 8 cards takes no penalty card, so it gets one guess for each discard, then `HAND_FULL`. This keeps guessing costly and guarantees the deck can always be replenished. (Until 2026-12-22 such a seat could not snap at all, which locked players out for good.)
 - No snapping after Cambio is called.
 
 ### Ending

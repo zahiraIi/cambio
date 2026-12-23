@@ -189,7 +189,7 @@ export function describe(view: SeatView, entry: MoveLogEntry): string | null {
     case 'KING_SWAPPED': return `${who} swap${s} ${isMe ? 'your' : 'their'} ${own} with ${aimed}`;
     case 'ABILITY_SKIPPED': return `${who} skip${s} the power${late}`;
     case 'SNAPPED': return `${who} snap${s} ${aimed}, ${card}`;
-    case 'SNAP_FAILED': return `${who} miss${isMe ? '' : 'es'} a snap on ${aimed} and take${s} a penalty card`;
+    case 'SNAP_FAILED': return `${who} miss${isMe ? '' : 'es'} a snap on ${aimed}${own && ` and take${s} a penalty card`}`;
     case 'GAVE_CARD': return `${who} give${s} a card to ${target!.seatId === view.viewerSeatId ? 'you' : nameOf(view, target!.seatId)}${late}`;
     case 'CAMBIO_CALLED': return `${who} call${s} Cambio`;
     case 'RESHUFFLED': return 'The discard pile is shuffled back into the deck';
@@ -233,9 +233,27 @@ export const REASONS: Record<string, string> = {
   NOT_ENOUGH_PLAYERS: 'You need at least two at the table. Add a bot or invite someone.',
   ROOM_FULL: 'That’s more than six at the table. Choose fewer bots.',
   STALE_SEQ: 'The table changed just before that. Try again.',
-  SNAP_REJECTED: 'Too late to snap that one.',
   PLAY_PAUSED: 'Wait for the card to be given.',
-  FINISH_DRAW_FIRST: 'Play your drawn card before snapping.',
-  HAND_FULL: 'You have 8 cards, so you can’t snap.',
+  FINISH_DRAW_FIRST: 'Play your drawn card before you snap.',
+  SNAP_PAUSED: 'Wrong card. Wait a moment before you snap again.',
+  HAND_FULL: 'With 8 cards you get one guess for each discard.',
   UNAVAILABLE: 'The server couldn’t save that move. Try again.',
 };
+
+/** Why a move was refused. Says who won when a snap came second. */
+export function whyNot(view: SeatView | null, reason: string, log: MoveLogEntry[]): string {
+  if (reason !== 'SNAP_REJECTED') return REASONS[reason] ?? 'You can’t do that right now.';
+  const last = log.findLast((entry) => ['SNAPPED', 'DISCARDED', 'SWAPPED', 'DREW_DISCARD'].includes(entry.type));
+  return view && last?.type === 'SNAPPED' ? `${nameOf(view, last.seatId!)} snapped first.` : 'Too late to snap that one.';
+}
+
+/** Tells the player that they can snap, or why they cannot. */
+export function snapHint(view: SeatView): string {
+  if (!view.snap?.open || !['DRAW', 'DECIDE', 'ABILITY'].includes(view.phase)) return '';
+  const isMyTurn = view.turnSeatId === view.viewerSeatId;
+  if (view.drawn?.seatId === view.viewerSeatId) return 'You’ve drawn, so you can’t snap until you play that card';
+  if (isMyTurn && view.phase === 'ABILITY' && view.ability!.ability !== 'LOOKING') return '';
+  const rank = view.snap.rank === 'JOKER' ? 'joker' : view.snap.rank;
+  const article = ['A', '8'].includes(rank) ? 'an' : 'a';
+  return `Snap open. Tap any card you think is ${article} ${rank}${isMyTurn && view.phase === 'DRAW' ? ', before you draw' : ''}`;
+}
