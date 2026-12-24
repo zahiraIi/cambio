@@ -30,6 +30,12 @@ export const seatOf = (view: SeatView, seatId: string) => view.seats.find((seat)
 export const mySeat = (view: SeatView) => seatOf(view, view.viewerSeatId);
 export const lookedAt = (view: SeatView): number => mySeat(view).slots.filter((slot) => slot?.knownByViewer).length;
 
+/** The spots in a hand worth showing: those with a card, and one still waiting for the card it is owed. */
+export const spotsOf = (view: SeatView, seatId: string): number[] => {
+  const owed = view.phase === 'GIVE' && view.give?.to.seatId === seatId ? view.give.to.slotIndex : null;
+  return seatOf(view, seatId).slots.flatMap((slot, i) => (slot || i === owed ? [i] : []));
+};
+
 /** Nobody may swap or snap the cards of whoever called Cambio, who may not snap either. */
 const isLocked = (view: SeatView, seatId: string): boolean => view.cambio?.callerSeatId === seatId;
 

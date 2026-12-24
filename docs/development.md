@@ -86,13 +86,48 @@ If a move is refused with `UNAVAILABLE`, nothing changed and the same command ca
 ([`recovery.json`](../bench/results/recovery.json)) all 40 finished, with every result delivered once. It runs on one
 machine, so it says nothing about speed over a network.
 
+Just before each kill, players stop hearing the server, so some moves are saved without the player being told. Sending such
+a move again must return its original reply. The last run had 164: 83 replies the test threw away, and 81 that died with the
+server.
+
+The website itself does not send a move again. It reconnects and shows the table as the server has it.
+
+## Cleanup test
+
+[`cleanup.test.ts`](../apps/realtime/test/cleanup.test.ts) disconnects 25 tables of four at once and counts what the server
+still holds. It runs with the other tests, on a simulated clock.
+
+| | Open sockets | Saved rooms | Alarms |
+|---|---|---|---|
+| Playing | 100 | 25 | 25 |
+| Everyone has just dropped | 0 | 25 | 25 |
+| 2 minutes later | 0 | 0 | 0 |
+
+Players who vanish without closing their connection still count as present, so those rooms close after 30 minutes without a
+move.
+
 ## Load test
 
 `bench/load.js` is a k6 script. `ROOMS=1`, the default, plays one match. More rooms open over 30 seconds, then play for
 three minutes, and the `phase:steady` figures leave out the opening. Run 25 first, and 100 only if that passes.
-**It has not been run against a deployed server**, so there are no latency numbers yet. Large runs use a good share of a
-day's free allowance.
+
+Results from 24 December 2026 ([`load.json`](../bench/results/load.json)), from one laptop to a staging server on Cloudflare:
+
+| Rooms | Players | Errors | Median | p95 | p99 | Slowest |
+|---|---|---|---|---|---|---|
+| 25 | 100 | 0 of 4,919 | 45 ms | 66 ms | 83 ms | 3.3 s |
+| 100 | 400 | 0 of 19,748 | 48 ms | 65 ms | 88 ms | 289 ms |
+
+Times are from sending a move to its `CMD_ACK`, once all rooms are open. The one 3.3 s reply is unexplained and did not
+happen again.
+
+Never aim it at the live server: it would save its made-up games to the live database. Deploy a separate one without
+`WEB_API_URL`, and delete it afterwards. It still shares the account's daily allowance, and 100 rooms may use up to
+40,000 saved rows.
 
 ```bash
-k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... -e ROOMS=25 bench/load.js
+cd apps/realtime
+npx wrangler deploy --name cambio-realtime-staging --secrets-file <file with both secrets>
+k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... -e ROOMS=25 ../../bench/load.js
+npx wrangler delete --name cambio-realtime-staging
 ```

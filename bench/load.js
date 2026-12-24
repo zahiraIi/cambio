@@ -1,5 +1,5 @@
 /**
- * k6 load test of four-player rooms. Not yet run against a deployed server.
+ * k6 load test of four-player rooms. Results are in results/load.json.
  *
  *   k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... -e ROOMS=25 bench/load.js
  *

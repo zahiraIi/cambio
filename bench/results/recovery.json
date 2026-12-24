@@ -10,13 +10,21 @@
     40,
     40
   ],
-  "commandsAccepted": 2951,
-  "duplicatesSent": 594,
-  "duplicatesAnswered": 554,
-  "repliesRecoveredAfterRestart": 0,
+  "repliesLostAtEachKill": [
+    1,
+    11,
+    15,
+    30,
+    21
+  ],
+  "commandsAccepted": 2879,
+  "duplicatesSent": 576,
+  "duplicatesAnswered": 536,
+  "repliesLost": 83,
+  "repliesRecoveredAfterRestart": 164,
   "reconnects": 800,
-  "timeouts": 73,
+  "timeouts": 67,
   "resultsReceived": 40,
   "resultsDeliveredMoreThanOnce": 0,
-  "seconds": 74
+  "seconds": 66
 }

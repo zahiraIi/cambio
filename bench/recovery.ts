@@ -4,6 +4,9 @@
  * Every accepted command and every timeout advances a match's `seq` by exactly one. So in a
  * finished match each `seq` must belong to one accepted command or one logged timeout: a lost
  * command would leave two sharing a `seq`, and one applied twice would leave a `seq` unclaimed.
+ *
+ * Just before each kill, players stop hearing the server, so some moves are saved but their replies
+ * are lost. Sending such a move again must return the original reply.
  */
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -25,8 +28,8 @@ const PLAYERS = 4;
 const KILL_AT_SECONDS = [4, 12, 18, 24, 30];
 /** Moves are held this long, then released together just before each kill. */
 const HOLD_MS = 800;
-/** How long after that release each kill lands, to catch commands at different stages. */
-const KILL_DELAY_MS = [4, 8, 12, 16, 24];
+/** How many replies are lost before each kill lands, to catch the other commands at different stages. */
+const LOSE_REPLIES = [1, 4, 8, 12, 16];
 const GIVE_UP_AFTER_MS = 150_000;
 const THINK_MS = [300, 700] as const;
 
@@ -39,7 +42,8 @@ const isOver = () => Date.now() - startedAt > GIVE_UP_AFTER_MS;
 const think = () => sleep(THINK_MS[0] + Math.random() * (THINK_MS[1] - THINK_MS[0]));
 
 const stats = {
-  commandsAccepted: 0, duplicatesSent: 0, duplicatesAnswered: 0, repliesRecoveredAfterRestart: 0, reconnects: 0,
+  commandsAccepted: 0, duplicatesSent: 0, duplicatesAnswered: 0,
+  repliesLost: 0, repliesRecoveredAfterRestart: 0, reconnects: 0,
 };
 
 // ------------------------------------------------------------------- results
@@ -66,8 +70,13 @@ const receiver = createServer((request, response) => {
 let server: ChildProcess;
 let port = 0;
 let serverOutput = '';
+/** Counts servers, so that a socket can tell which one it belongs to. */
+let serverNumber = 0;
+/** Players hear nothing more from this server, or any before it. */
+let unheardServer = -1;
 
 async function startServer(): Promise<void> {
+  serverNumber++;
   const webApiUrl = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`;
   // Its own process group, so that killing it takes the runtime down too.
   server = spawn(join(APP, 'node_modules/.bin/wrangler'), [
@@ -174,6 +183,8 @@ class Player {
   private memory: BotMemory = {};
   private consideredDiscard: number | null = null;
   private readonly replies = new Map<string, Ack>();
+  /** Accepted, but the player was not told. */
+  private readonly lostReplies = new Map<string, Ack>();
   private isStopped = false;
   private readonly match: Match;
   private readonly name: string;
@@ -246,6 +257,7 @@ class Player {
   private async stayConnected(): Promise<void> {
     let failures = 0;
     for (let connections = 0; !this.isStopped && !isOver();) {
+      const connectedTo = serverNumber;
       const socket = new WebSocket(
         `ws://127.0.0.1:${port}/rooms/${this.match.code}/ws`, ['cambio.v1', gameToken(this.name, TOKEN_SECRET)],
       );
@@ -261,29 +273,41 @@ class Player {
         if (connections++ > 0) stats.reconnects++;
         this.socket = socket;
       });
-      socket.addEventListener('message', (event) => this.receive(event.data as string));
+      socket.addEventListener('message', (event) => this.receive(event.data as string, connectedTo <= unheardServer));
       await closed;
       await sleep(Math.min(2000, 100 * 2 ** failures++) * (0.5 + Math.random() / 2));
     }
   }
 
-  private receive(text: string): void {
+  private receive(text: string, isUnheard: boolean): void {
     const message = S2CSchema.parse(JSON.parse(text));
-    if (message.type === 'CMD_ACK') return this.receiveReply(message);
+    if (message.type === 'CMD_ACK') return isUnheard ? this.loseReply(message) : this.receiveReply(message);
     if (message.type !== 'STATE_PATCH' && message.type !== 'STATE_SNAPSHOT') return;
+    // The audit still needs what the player misses.
+    this.match.watch(message.view);
+    this.match.read(message.type === 'STATE_PATCH' ? message.events : message.recentLog);
+    if (isUnheard) return;
     if (this.view && message.seq < this.view.seq) {
       this.match.problems.push(`${this.name} saw seq go from ${this.view.seq} back to ${message.seq}`);
     }
     this.view = message.view;
-    this.match.watch(message.view);
     this.memory = observe(this.memory, message.view, 'tactical', Math.random);
-    this.match.read(message.type === 'STATE_PATCH' ? message.events : message.recentLog);
+  }
+
+  private loseReply(reply: Ack): void {
+    if (!reply.accepted || this.replies.has(reply.clientCmdId) || this.lostReplies.has(reply.clientCmdId)) return;
+    this.lostReplies.set(reply.clientCmdId, reply);
+    stats.repliesLost++;
   }
 
   private receiveReply(reply: Ack): void {
     const first = this.replies.get(reply.clientCmdId);
     if (!first) {
-      // Saved before the server died, though its reply never got out.
+      const lost = this.lostReplies.get(reply.clientCmdId);
+      if (lost && !(reply.deduped && reply.accepted && reply.seq === lost.seq)) {
+        this.match.problems.push(`${this.name} got a different reply to a move saved before a restart`);
+      }
+      // Saved before the server died, though the player never heard.
       if (reply.deduped) stats.repliesRecoveredAfterRestart++;
       this.replies.set(reply.clientCmdId, reply);
       return;
@@ -319,6 +343,7 @@ async function playMatch(index: number): Promise<Match> {
 
 const matches: Match[] = [];
 const killedMidMatch: number[] = [];
+const repliesLostAtEachKill: number[] = [];
 try {
   writeFileSync(join(scratch, 'env'), `GAME_TOKEN_SECRET=${TOKEN_SECRET}\nWEBHOOK_SECRET=${WEBHOOK_SECRET}\n`);
   receiver.listen(0, '127.0.0.1');
@@ -333,10 +358,14 @@ try {
     await sleep(Math.max(0, playStartedAt + seconds * 1000 - Date.now()));
     isHolding = true;
     await sleep(HOLD_MS);
+    const lostBefore = stats.repliesLost;
+    unheardServer = serverNumber;
     isHolding = false;
-    await sleep(KILL_DELAY_MS[i]!);
+    const killBy = Date.now() + 2000;
+    while (stats.repliesLost - lostBefore < LOSE_REPLIES[i]! && Date.now() < killBy) await sleep(1);
     killedMidMatch.push(matches.filter((match) => !match.final).length);
     await killServer();
+    repliesLostAtEachKill.push(stats.repliesLost - lostBefore);
     await startServer();
   }
   await playing;
@@ -353,6 +382,7 @@ try {
     playersPerMatch: PLAYERS,
     serverKills: KILL_AT_SECONDS.length,
     matchesInProgressAtEachKill: killedMidMatch,
+    repliesLostAtEachKill,
     ...stats,
     timeouts: matches.reduce((sum, match) => sum + match.timeouts.size, 0),
     resultsReceived: results.size,
@@ -363,8 +393,10 @@ try {
   writeFileSync(new URL('./results/recovery.json', import.meta.url), `${JSON.stringify(report, null, 2)}\n`);
   console.log(report);
   console.log(`recovered / attempted: ${report.recovered} / ${report.attempted}`);
-  if (failed.length > 0 || badResults.length > 0) {
-    console.error(JSON.stringify({ failed, badResults }, null, 2), `\n${serverOutput}`);
+  const isEveryReplyRecovered = !repliesLostAtEachKill.includes(0)
+    && stats.repliesRecoveredAfterRestart >= stats.repliesLost;
+  if (failed.length > 0 || badResults.length > 0 || !isEveryReplyRecovered) {
+    console.error(JSON.stringify({ failed, badResults, isEveryReplyRecovered }, null, 2), `\n${serverOutput}`);
     process.exitCode = 1;
   }
 } finally {

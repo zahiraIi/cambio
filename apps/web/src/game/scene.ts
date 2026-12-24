@@ -2,7 +2,7 @@ import type { CardFace, MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
 import {
   armOrigin, armTurn, drawnPlace, type Layout, type Place, type Point, slotPlace,
 } from './layout.ts';
-import { type Click, isRed, nameOf, suitSign, type Target } from './rules.ts';
+import { type Click, isRed, nameOf, spotsOf, suitSign, type Target } from './rules.ts';
 
 type Face = CardFace | null;
 interface CardNode {
@@ -107,7 +107,8 @@ export class Scene {
   /** `isShown` says whether a peeked card is still up. The server does not announce when one ends. */
   update(view: SeatView, events: MoveLogEntry[], isShown: (cardId: string) => boolean): void {
     if (this.view && this.view.matchId !== view.matchId) this.clear();
-    const isFirst = this.view === null;
+    const before = this.view;
+    const isFirst = before === null;
     this.view = view;
     if (events.some((event) => event.type === 'RESHUFFLED')) this.sweepPile(view.discardTop?.cardId);
 
@@ -135,7 +136,7 @@ export class Scene {
     }
     const kept = new Set(goals.map((goal) => goal.id));
     for (const [id, card] of this.cards) if (!kept.has(id)) this.remove(card);
-    for (const event of events) this.flourish(view, event);
+    for (const event of events) this.flourish(view, event, before ?? view);
   }
 
   /** Marks what can be clicked, and what the player is being asked to click. */
@@ -165,10 +166,16 @@ export class Scene {
   }
 
   private slot(view: SeatView, ref: SlotRef): Place {
-    const { slots } = view.seats.find((seat) => seat.seatId === ref.seatId)!;
-    return slotPlace(
-      this.layout, this.order(view, ref.seatId), view.seats.length, ref.slotIndex, Math.max(slots.length, ref.slotIndex + 1),
-    );
+    const order = this.order(view, ref.seatId);
+    let index = ref.slotIndex;
+    let count = view.seats.find((seat) => seat.seatId === ref.seatId)!.slots.length;
+    // The viewer's row closes up as cards go. Everyone else's stay put, so you can keep track of them.
+    if (order === 0) {
+      const spots = spotsOf(view, ref.seatId);
+      index = spots.filter((spot) => spot < ref.slotIndex).length;
+      count = spots.length;
+    }
+    return slotPlace(this.layout, order, view.seats.length, index, Math.max(count, index + 1));
   }
 
   private goals(view: SeatView, isShown: (cardId: string) => boolean): Goal[] {
@@ -274,7 +281,7 @@ export class Scene {
   }
 
   /** Everything around the cards themselves: hands, trails, marks and shakes. */
-  private flourish(view: SeatView, event: MoveLogEntry): void {
+  private flourish(view: SeatView, event: MoveLogEntry, before: SeatView): void {
     const { seatId, target } = event;
     if (!seatId) return;
     const cardAt = (ref: SlotRef) => {
@@ -283,7 +290,8 @@ export class Scene {
     };
     switch (event.type) {
       case 'SNAPPED': {
-        this.sweepArm(view, seatId, this.slot(view, target!), { ...this.layout.discard, z: 14 });
+        // The card has left its spot, so reach for where it was.
+        this.sweepArm(view, seatId, this.slot(before, target!), { ...this.layout.discard, z: 14 });
         this.after(REACH_MS + SLAP_MS, () => this.shake());
         break;
       }
@@ -530,11 +538,11 @@ export class Scene {
     this.pile = [];
   }
 
-  /** Marks where cards belong, so an empty place still reads as one. */
+  /** Marks where cards lie. A mark goes when its card does. */
   private drawBases(view: SeatView): void {
     const wanted = new Set<string>();
     for (const seat of view.seats) {
-      seat.slots.forEach((_, slotIndex) => {
+      for (const slotIndex of spotsOf(view, seat.seatId)) {
         const key = `${seat.seatId}:${slotIndex}`;
         wanted.add(key);
         let base = this.bases.get(key);
@@ -546,7 +554,7 @@ export class Scene {
         const { x, y, scale } = this.slot(view, { seatId: seat.seatId, slotIndex });
         base.style.translate = `${x}px ${y}px 0.5px`;
         base.style.scale = `${scale}`;
-      });
+      }
     }
     for (const [key, base] of this.bases) {
       if (wanted.has(key)) continue;

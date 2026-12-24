@@ -3,7 +3,7 @@ import {
   applyCommand, createRoom, decideTurn, type EngineCommand, projectForSeat, type RoomState, type SeatView,
 } from '@cambio/engine';
 import { describe as group, expect, it } from 'vitest';
-import { alertFor, buttonsFor, clickOn, describe, promptFor, snapHint, whyNot } from '../src/game/rules.ts';
+import { alertFor, buttonsFor, clickOn, describe, promptFor, snapHint, spotsOf, whyNot } from '../src/game/rules.ts';
 
 const step = (s: RoomState, seatId: string | null, cmd: object, nowMs = 0): RoomState => {
   const full = { clientCmdId: randomUUID(), expectedSeq: s.seq, ...cmd } as unknown as EngineCommand;
@@ -34,6 +34,28 @@ const drawing = (rank: string, suit: string) => {
   Object.assign(s.deck.at(-1)!, { rank, suit });
   return click(s, 'ana', { kind: 'deck' });
 };
+
+group('spots in a hand', () => {
+  it('go when their cards do', () => {
+    const s = structuredClone(playing());
+    const ana = s.seats.find((seat) => seat.seatId === 'ana')!;
+    expect(spotsOf(see(s), 'ana')).toEqual([0, 1, 2, 3]);
+    ana.slots[1] = null;
+    expect(spotsOf(see(s), 'ana')).toEqual([0, 2, 3]);
+    ana.slots = [null, null, null, null];
+    expect(spotsOf(see(s), 'ana')).toEqual([]);
+    expect(spotsOf(see(s), 'ben')).toEqual([0, 1, 2, 3]);
+  });
+
+  it('stay while a card is owed to them', () => {
+    const s = structuredClone(playing());
+    s.seats.find((seat) => seat.seatId === 'ana')!.slots[1] = null;
+    s.phase = 'GIVE';
+    s.give = { from: 'ben', to: { seatId: 'ana', slotIndex: 1 }, resumePhase: 'DRAW', resumeRemainingMs: 1000 };
+    expect(spotsOf(see(s), 'ana')).toEqual([0, 1, 2, 3]);
+    expect(spotsOf(see(s), 'ben')).toEqual([0, 1, 2, 3]);
+  });
+});
 
 group('clicks', () => {
   it('look at exactly two of your own cards', () => {

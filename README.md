@@ -88,6 +88,18 @@ flowchart LR
 - **Each table handles one move at a time**, in the order they arrive. That settles who snapped first.
 - **Moves are saved before anyone is told about them**, so a server restart doesn't lose the game.
 
+## Reliability
+
+| Test | Result |
+|---|---|
+| 100 tables at once, 400 players, on Cloudflare | 0 errors in 19,748 commands. Moves confirmed in 48 ms (median), 65 ms (p95), 88 ms (p99) |
+| Server killed 5 times during 40 games | All 40 finished. No move lost or played twice |
+| Move saved, but the server died before replying | All 164 got their original reply when sent again |
+| 100 players dropping at once | No sockets, saved rooms or timers left after 2 minutes |
+
+Speed was measured from one laptop over the internet. The last three ran on one machine.
+[How each was tested](docs/development.md#recovery-test).
+
 ## Run it locally
 
 You need Node 22 and pnpm.

@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-24",
+  "server": "Cloudflare Workers, separate staging deployment",
+  "client": "k6 2.4.0, one laptop over the internet",
+  "playersPerRoom": 4,
+  "runs": [
+    {
+      "rooms": 25,
+      "peakPlayers": 100,
+      "gamesStarted": 50,
+      "gamesFinished": 33,
+      "commands": 4919,
+      "errors": 0,
+      "steadyCommands": 4281,
+      "steadyMoveAckMs": {
+        "median": 45,
+        "p95": 66,
+        "p99": 83.5,
+        "max": 3325
+      }
+    },
+    {
+      "rooms": 100,
+      "peakPlayers": 400,
+      "gamesStarted": 203,
+      "gamesFinished": 137,
+      "commands": 19748,
+      "errors": 0,
+      "steadyCommands": 17138,
+      "steadyMoveAckMs": {
+        "median": 48,
+        "p95": 65,
+        "p99": 88,
+        "max": 289
+      }
+    }
+  ]
+}
