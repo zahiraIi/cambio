@@ -88,9 +88,11 @@ machine, so it says nothing about speed over a network.
 
 ## Load test
 
-`bench/load.js` is a k6 script for 25 and then 100 tables. **It has not been run**, so there are no latency numbers yet.
-It needs a deployed server and uses a large share of a day's free allowance.
+`bench/load.js` is a k6 script. `ROOMS=1`, the default, plays one match. More rooms open over 30 seconds, then play for
+three minutes, and the `phase:steady` figures leave out the opening. Run 25 first, and 100 only if that passes.
+**It has not been run against a deployed server**, so there are no latency numbers yet. Large runs use a good share of a
+day's free allowance.
 
 ```bash
-k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... bench/load.js
+k6 run -e BASE_URL=https://... -e GAME_TOKEN_SECRET=... -e ROOMS=25 bench/load.js
 ```
