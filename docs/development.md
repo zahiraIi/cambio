@@ -27,14 +27,25 @@ The live site's redirect URI is `https://cambio.zahiral1.workers.dev/api/auth/ca
 
 ## Deploy
 
-With `wrangler` logged in, deploy the game server first, then the site:
+Pushing to `main` does it all ([`deploy.yml`](../.github/workflows/deploy.yml)): it runs the tests, updates the database,
+then deploys the game server and the site. If a step fails, the rest do not run. The game server is skipped when its code
+has not changed, because updating it briefly disconnects players. Pushes that change only documents deploy nothing.
+
+- **Watch it:** `gh run watch`
+- **Undo it:** `npx wrangler rollback` in `apps/web` or `apps/realtime`. This does not undo database changes.
+- **Database changes** in `apps/web/drizzle` run before the new code is live, so they must also suit the old code. Only
+  add things. Run any change that deletes data by hand.
+
+It uses three GitHub secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `DATABASE_URL`.
+
+To deploy by hand instead, with `wrangler` logged in, deploy the game server first, then the site:
 
 ```bash
 pnpm --filter @cambio/realtime run deploy
 pnpm --filter @cambio/web run deploy
 ```
 
-After adding a file to `apps/web/drizzle`, first run `pnpm --filter @cambio/web db:migrate` with `DATABASE_URL` set to the
+If you added a file to `apps/web/drizzle`, first run `pnpm --filter @cambio/web db:migrate` with `DATABASE_URL` set to the
 live database.
 
 Set secrets with `wrangler secret put NAME` in each app's folder:
