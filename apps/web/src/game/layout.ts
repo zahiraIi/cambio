@@ -39,7 +39,7 @@ export const WIDE: Layout = {
     2: [{ x: -290, y: -190 }, { x: 290, y: -190 }],
     3: [{ x: -410, y: 0 }, { x: 0, y: -215 }, { x: 410, y: 0 }],
     4: [{ x: -420, y: 35 }, { x: -220, y: -205 }, { x: 220, y: -205 }, { x: 420, y: 35 }],
-    5: [{ x: -425, y: 65 }, { x: -340, y: -190 }, { x: 0, y: -220 }, { x: 340, y: -190 }, { x: 425, y: 65 }],
+    5: [{ x: -425, y: 88 }, { x: -340, y: -190 }, { x: 0, y: -220 }, { x: 340, y: -190 }, { x: 425, y: 88 }],
   },
 };
 
@@ -71,13 +71,18 @@ export const SHORT: Layout = {
     1: [{ x: 0, y: -148, scale: 0.92, isRow: true }],
     2: [{ x: -230, y: -148, scale: 0.8, isRow: true }, { x: 230, y: -148, scale: 0.8, isRow: true }],
     3: [{ x: -385, y: -55 }, { x: 0, y: -158, isRow: true }, { x: 385, y: -55 }],
-    4: [{ x: -410, y: -55 }, { x: -200, y: -130 }, { x: 200, y: -130 }, { x: 410, y: -55 }],
-    5: [{ x: -430, y: -55 }, { x: -215, y: -130 }, { x: 0, y: -154 }, { x: 215, y: -130 }, { x: 430, y: -55 }],
+    4: [{ x: -410, y: -55 }, { x: -200, y: -112 }, { x: 200, y: -112 }, { x: 410, y: -55 }],
+    5: [{ x: -430, y: -55 }, { x: -215, y: -112 }, { x: 0, y: -132, scale: 0.55 }, { x: 215, y: -112 }, { x: 430, y: -55 }],
   },
   myPlate: { x: -400, y: 60 },
 };
 /** Matches the media query in globals.css. */
 export const SHORT_SCREEN = '(orientation: landscape) and (max-height: 500px)';
+
+/** The layout for a space of this size on the current screen. */
+export const layoutFor = (width: number, height: number): Layout => (
+  matchMedia(SHORT_SCREEN).matches ? SHORT : width / height < 1.05 ? TALL : WIDE
+);
 
 const GAP = 8;
 

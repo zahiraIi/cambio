@@ -2,12 +2,15 @@
 
 import Link from 'next/link';
 import { type CSSProperties, type FormEvent, type ReactNode, useState } from 'react';
+import { pictureOf, signOf } from '../cards/pictures.ts';
 import { type AvatarConfig, avatarSchema, CARD_BACKS, COLOURS, FELTS, type Me, themeOf } from '../cosmetics.ts';
 import { call } from './api.ts';
 import { Face } from './Face.tsx';
 
 const { bg, shape, accent, eyes, accessory } = avatarSchema.shape;
 const keys = <T extends string>(options: Record<T, unknown>) => Object.keys(options) as T[];
+
+const SAMPLE = { rank: '7', suit: 'C' } as const;
 
 export function EditProfile({ me }: { me: Me }) {
   const [draft, setDraft] = useState(me);
@@ -47,7 +50,11 @@ export function EditProfile({ me }: { me: Me }) {
         <h1>Edit profile</h1>
         <div className="preview" style={themeOf(draft)}>
           <span className="big-face"><Face {...avatar} /></span>
-          <span className="sample back" /><span className="sample face-up">7<i>♣</i></span>
+          <span className="sample back" />
+          <span className="sample front black">
+            <i className="main" style={{ '--picture': `url(${pictureOf(SAMPLE)})` } as CSSProperties} /><b className="rank">{SAMPLE.rank}</b>
+            <i className="pip" style={{ '--picture': `url(${signOf(SAMPLE)})` } as CSSProperties} />
+          </span>
         </div>
         <label className="field">Name
           <input value={draft.username} minLength={2} maxLength={20} required autoComplete="nickname" onChange={(e) => change({ username: e.target.value })} />

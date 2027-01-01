@@ -54,7 +54,7 @@ Work directly on `main`. Tag the current commit `v1-final`, then remove the Go, 
 - A snap names the card it aims at (`targetCardId`). If another card has moved into that slot, it is `SNAP_REJECTED` with no penalty **(call)**.
 - After a wrong snap, that player alone must wait 3 seconds before trying another (`SNAP_PAUSED`), so a slip costs one card.
 - A seat holding 8 cards takes no penalty card, so it gets one guess for each discard, then `HAND_FULL`. This keeps guessing costly and guarantees the deck can always be replenished. (Until 2026-12-22 such a seat could not snap at all, which locked players out for good.)
-- Snapping goes on after Cambio is called, except by the caller or on the caller's cards (`HAND_LOCKED`, no penalty). When every turn has been played and the final discard is unsnapped, the `LAST_SNAP` phase leaves 6 seconds to snap it before showdown. (Until 2026-12-22 a Cambio call ended all snapping.)
+- Snapping goes on after Cambio is called, except by the caller or on the caller's cards (`HAND_LOCKED`, no penalty). When every turn has been played and the final discard is unsnapped, the `LAST_SNAP` phase leaves 4 seconds to snap it before showdown (6 until 2027-01-01). (Until 2026-12-22 a Cambio call ended all snapping.)
 
 ### Ending
 

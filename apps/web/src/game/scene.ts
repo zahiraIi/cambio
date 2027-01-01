@@ -2,7 +2,8 @@ import type { CardFace, MoveLogEntry, SeatView, SlotRef } from '@cambio/engine';
 import {
   armOrigin, armTurn, drawnPlace, type Layout, type Place, type Point, slotPlace,
 } from './layout.ts';
-import { type Click, isRed, nameOf, spotsOf, suitSign, type Target } from './rules.ts';
+import { isCourt, loadFaces, pictureOf, signOf } from '../cards/pictures.ts';
+import { type Click, isRed, nameOf, spotsOf, type Target } from './rules.ts';
 
 type Face = CardFace | null;
 interface CardNode {
@@ -24,14 +25,28 @@ interface Motion {
   /** How far the path bows sideways. */
   bend: number;
   ease: (t: number) => number;
+  /** The share of the time spent settling after the card touches down. */
+  settle?: number;
+  /** Degrees it swings round on the way, and back. */
+  sway?: number;
+  /** Rises before it goes and drops once it is there, rather than following an arc. */
+  isLifted?: boolean;
 }
 
-export const GLIDE: Motion = { duration: 460, delay: 0, lift: 70, bend: 0, ease: easeInOut };
-export const CROSS_MS = 1250;
+/** Cards leave fast and arrive gently, as if thrown. */
+export const GLIDE: Motion = { duration: 540, delay: 0, lift: 78, bend: 0, ease: toss, settle: 0.18, sway: 7 };
+/** When one of your own cards is swapped out, the new one follows it. */
+export const FOLLOW_MS = 150;
+export const REVEAL_GAP_MS = 55;
+export const CROSS_MS = 1350;
 export const REACH_MS = 260;
 export const SLAP_MS = 300;
 const MARK_MS = 4500;
-const SAMPLES = 14;
+const SAMPLES = 24;
+/** Degrees a card leans into its flight, per pixel of each step, and at most. */
+const BANK = 0.75;
+const MAX_BANK = 30;
+const SPARKS = 14;
 /** Cards kept under the top of the discard pile. */
 const PILE_DEPTH = 6;
 const ARM_COLOURS = ['#f2b441', '#5b8def', '#e2604f', '#46b38a', '#a879e6', '#e58a3c'];
@@ -40,6 +55,15 @@ export const seatColour = (seatIndex: number): string => ARM_COLOURS[seatIndex %
 function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2;
 }
+function toss(t: number): number {
+  return mix(t * t * (3 - 2 * t), 1 - (1 - t) ** 3, 0.6);
+}
+/** Waits for the card to be picked up, and is there before it drops. */
+const carry = (t: number) => easeInOut(Math.min(1, Math.max(0, (t - 0.14) / 0.68)));
+const smooth = (from: number, to: number, t: number) => {
+  const at = Math.min(1, Math.max(0, (t - from) / (to - from)));
+  return at * at * (3 - 2 * at);
+};
 /** Speeds up all the way, so a card lands with a slap. */
 const slam = (t: number) => t ** 2.4;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -60,6 +84,7 @@ export class Scene {
   private readonly deck: HTMLElement;
   private readonly sheets: HTMLElement[] = [];
   private readonly deckBack = make('div', 'sheet back');
+  private readonly pool = make('div', 'pool');
   private deckHeight = 0;
   private readonly cards = new Map<string, CardNode>();
   private readonly targets = new Map<HTMLElement, Target>();
@@ -83,15 +108,18 @@ export class Scene {
       this.sheets.push(sheet);
     }
     this.deck.append(...this.sheets, this.deckBack);
-    plane.replaceChildren(this.trails, this.deck);
+    plane.replaceChildren(this.pool, this.trails, this.deck);
+    loadFaces();
     plane.addEventListener('pointerdown', this.handlePointer);
     plane.addEventListener('keydown', this.handleKey);
+    plane.addEventListener('pointermove', this.handleHover);
     this.placeDeck();
   }
 
   destroy(): void {
     this.plane.removeEventListener('pointerdown', this.handlePointer);
     this.plane.removeEventListener('keydown', this.handleKey);
+    this.plane.removeEventListener('pointermove', this.handleHover);
     this.timers.forEach(clearTimeout);
     this.plane.replaceChildren();
   }
@@ -116,6 +144,7 @@ export class Scene {
     this.drawBases(view);
     this.deck.style.visibility = view.phase === 'LOBBY' ? 'hidden' : 'visible';
     this.stackDeck(view.deckCount);
+    this.light(view);
 
     const effects = this.effects(view, events);
     this.targets.clear();
@@ -130,6 +159,7 @@ export class Scene {
       }
       if (goal.target) this.targets.set(card.root, goal.target);
       card.root.classList.toggle('inert', !goal.target);
+      if (!goal.target) card.root.classList.remove('live', 'prompted', 'chosen');
       card.root.setAttribute('aria-label', goal.isSeen && !goal.face ? `${goal.label}, seen` : goal.label);
       card.root.classList.toggle('seen', goal.isSeen === true);
       this.move(card, goal.place, goal.face, effects.get(goal.id) ?? GLIDE);
@@ -255,13 +285,27 @@ export class Scene {
           break;
         case 'BLIND_SWAPPED':
         case 'KING_SWAPPED': {
-          const cross: Motion = { duration: CROSS_MS, delay: 180, lift: 95, bend: 85, ease: easeInOut };
+          const cross: Motion = { duration: CROSS_MS, delay: 120, lift: 120, bend: 105, ease: carry, settle: 0.1, sway: 16, isLifted: true };
           const own = { seatId: event.seatId!, slotIndex: event.ownSlotIndex! };
           for (const ref of [own, target!]) if (cardAt(ref)) effects.set(cardAt(ref)!, cross);
           break;
         }
+        case 'SWAPPED': {
+          // Out with the old one, high and spinning. The new one slides in underneath.
+          if (view.discardTop) effects.set(view.discardTop.cardId, { ...GLIDE, lift: 135, bend: 26, sway: 24 });
+          const kept = cardAt({ seatId: event.seatId!, slotIndex: event.ownSlotIndex! });
+          if (kept) effects.set(kept, { ...GLIDE, delay: FOLLOW_MS, lift: 44, sway: 5 });
+          break;
+        }
+        case 'SHOWDOWN':
+          // One card at a time, and the viewer's own hand last.
+          view.seats.forEach((seat) => seat.slots.forEach((slot, i) => {
+            const turn = (this.order(view, seat.seatId) + view.seats.length - 1) % view.seats.length;
+            if (slot) effects.set(slot.cardId, { ...GLIDE, delay: 120 + (turn * 4 + i) * REVEAL_GAP_MS });
+          }));
+          break;
         case 'GAVE_CARD':
-          if (cardAt(target!)) effects.set(cardAt(target!)!, { duration: 800, delay: 80, lift: 90, bend: 50, ease: easeInOut });
+          if (cardAt(target!)) effects.set(cardAt(target!)!, { duration: 800, delay: 80, lift: 110, bend: 60, ease: carry, settle: 0.12, sway: 14, isLifted: true });
           break;
         case 'SNAPPED':
           if (view.discardTop) {
@@ -292,7 +336,10 @@ export class Scene {
       case 'SNAPPED': {
         // The card has left its spot, so reach for where it was.
         this.sweepArm(view, seatId, this.slot(before, target!), { ...this.layout.discard, z: 14 });
-        this.after(REACH_MS + SLAP_MS, () => this.shake());
+        this.after(REACH_MS + SLAP_MS, () => {
+          this.shake(1);
+          this.spark(this.layout.discard, seatColour(view.seats.find((seat) => seat.seatId === seatId)!.seatIndex));
+        });
         break;
       }
       case 'SNAP_FAILED': {
@@ -306,8 +353,12 @@ export class Scene {
         const own = { seatId, slotIndex: event.ownSlotIndex! };
         const [from, to] = [this.slot(view, own), this.slot(view, target!)];
         const colour = seatColour(view.seats.find((s) => s.seatId === seatId)!.seatIndex);
-        this.trail(from, to, 85, colour);
-        this.trail(to, from, 85, '#ffffff');
+        this.trail(from, to, 105, colour);
+        this.trail(to, from, 105, '#ffffff');
+        this.after(120 + CROSS_MS * 0.9, () => {
+          this.shake(0.45);
+          for (const place of [from, to]) this.ripple(place, 1.3);
+        });
         const pair = [cardAt(own), cardAt(target!)].filter((card) => card !== undefined);
         for (const card of pair) this.mark(card.root, 'marked', MARK_MS);
         if (target!.seatId === view.viewerSeatId || seatId === view.viewerSeatId) this.spotlight(pair);
@@ -345,24 +396,37 @@ export class Scene {
     card.place = to;
     rest(card, to);
     if (isStill) return;
-    const { duration, delay } = this.isReduced ? { duration: 160, delay: 0 } : motion;
-    const [lift, bend] = this.isReduced ? [0, 0] : [motion.lift, motion.bend];
+    const { duration, delay, lift, bend, ease, settle = 0, sway = 0, isLifted = false } = this.isReduced
+      ? { duration: 160, delay: 0, lift: 0, bend: 0, ease: easeInOut } : motion;
     const timing: KeyframeAnimationOptions = { duration, delay, fill: 'backwards' };
+    const clamp = (degrees: number) => Math.max(-MAX_BANK, Math.min(MAX_BANK, degrees));
     const body: Keyframe[] = [];
     const shadow: Keyframe[] = [];
+    const lean: Keyframe[] = [];
+    let last: Point = from;
     for (let i = 0; i <= SAMPLES; i++) {
-      const t = motion.ease(i / SAMPLES);
+      const flown = Math.min(1, i / SAMPLES / (1 - settle));
+      const landed = settle ? Math.max(0, (i / SAMPLES - 1 + settle) / settle) : 0;
+      const t = ease(flown);
       const at = along(from, to, bend, t);
-      const z = mix(from.z, to.z, t) + Math.sin(Math.PI * t) * lift;
+      const height = isLifted ? smooth(0, 0.2, flown) * (1 - smooth(0.8, 1, flown) ** 2) : Math.sin(Math.PI * flown);
+      // A small bounce, then still.
+      const bounce = Math.sin(Math.PI * landed) * (1 - landed) * Math.min(12, lift * 0.13);
+      const z = mix(from.z, to.z, t) + height * lift + bounce;
+      const swing = Math.sin(Math.PI * flown) * sway * (to.x < from.x ? -1 : 1);
       body.push({
-        translate: `${at.x}px ${at.y}px ${z}px`, rotate: `${mix(from.turn, to.turn, t)}deg`,
-        scale: `${mix(from.scale, to.scale, t)}`,
+        translate: `${at.x}px ${at.y}px ${z}px`, rotate: `${mix(from.turn, to.turn, t) + swing}deg`,
+        scale: `${mix(from.scale, to.scale, t) * (1 + height * lift / 1400)}`,
       });
       shadow.push(shadowAt(z));
+      // It leans the way it is going, like anything flat thrown through the air.
+      const bank = this.isReduced || i === SAMPLES ? [0, 0] : [clamp((at.x - last.x) * BANK), clamp((last.y - at.y) * BANK)];
+      lean.push({ rotate: `x ${mix(from.tilt, to.tilt, t)}deg`, transform: `rotateY(${bank[0]}deg) rotateX(${bank[1]}deg)` });
+      last = at;
     }
     card.root.animate(body, timing);
     card.shadow.animate(shadow, timing);
-    card.tilt.animate([{ rotate: `x ${from.tilt}deg` }, { rotate: `x ${to.tilt}deg` }], { ...timing, easing: 'ease-in-out' });
+    card.tilt.animate(lean, timing);
   }
 
   private turnOver(card: CardNode, face: Face, motion: Motion): void {
@@ -377,8 +441,12 @@ export class Scene {
     const { duration, delay } = this.isReduced ? { duration: 120, delay: 0 } : motion;
     card.flip.animate(
       [{ rotate: angle === 'none' ? 'y 0deg' : angle }, { rotate: to }],
-      { duration: duration * 0.8, delay: delay + duration * 0.1, easing: 'ease-in-out', fill: 'backwards' },
+      { duration: duration * 0.7, delay: delay + duration * 0.08, easing: 'cubic-bezier(.3,.1,.3,1)', fill: 'backwards' },
     );
+    // One that turns over where it lies has to clear the table.
+    if (!this.isReduced && card.root.getAnimations().length === 0) {
+      card.tilt.animate([{ translate: '0 0 0' }, { translate: '0 0 46px', offset: 0.4 }, { translate: '0 0 0' }], { duration: duration * 0.8, delay, easing: 'ease-in-out' });
+    }
     // Do not leave a hidden card's face in the page.
     if (!face) this.after(duration + delay, () => card.face === null && card.front.replaceChildren());
   }
@@ -470,15 +538,58 @@ export class Scene {
     );
   }
 
-  private shake(): void {
+  /** Jolts the cards. 1 is a full snap. */
+  private shake(strength: number): void {
     if (this.isReduced) return;
-    const frames = [[0, 0], [-5, 4], [4, -4], [-3, 2], [1, -1], [0, 0]].map(([x, y]) => ({ translate: `${x}px ${y}px` }));
-    this.plane.animate(frames, { duration: 260 });
+    const frames = [[0, 0], [-7, 6], [6, -5], [-4, 3], [2, -2], [0, 0]].map(([x, y]) => ({ translate: `${x! * strength}px ${y! * strength}px` }));
+    this.plane.animate(frames, { duration: 300, easing: 'ease-out' });
+    if (strength === 1) this.ripple(this.layout.discard, 2.4);
+  }
+
+  /** A ring of light that spreads over the felt from where a card lands. */
+  private ripple({ x, y }: Point, size: number): void {
+    if (this.isReduced) return;
     const ring = make('div', 'impact');
-    ring.style.translate = `${this.layout.discard.x}px ${this.layout.discard.y}px 1px`;
+    ring.style.translate = `${x}px ${y}px 1px`;
     this.plane.append(ring);
-    ring.animate([{ scale: '0.6', opacity: 0.9 }, { scale: '2.1', opacity: 0 }], { duration: 480, easing: 'ease-out', fill: 'both' })
+    ring.animate([{ scale: '0.5', opacity: 0.85 }, { scale: `${size}`, opacity: 0 }], { duration: 560, easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' })
       .finished.then(() => ring.remove(), () => ring.remove());
+  }
+
+  /** Slivers of silver, thrown up by a snap. */
+  private spark({ x, y }: Point, colour: string): void {
+    if (this.isReduced) return;
+    for (let i = 0; i < SPARKS; i++) {
+      const sliver = make('div', 'spark');
+      const angle = i / SPARKS * Math.PI * 2 + Math.random() * 0.4;
+      const reach = 90 + Math.random() * 120;
+      if (i % 3 === 0) sliver.style.background = colour;
+      const at = (share: number, z: number) => `${x + Math.cos(angle) * reach * share}px ${y + Math.sin(angle) * reach * share}px ${z}px`;
+      const rotate = `${angle * 180 / Math.PI}deg`;
+      this.plane.append(sliver);
+      sliver.animate([
+        { translate: at(0.25, 20), rotate, scale: '1 1', opacity: 1 }, { translate: at(0.8, 46 + Math.random() * 40), rotate, scale: '1.5 1', opacity: 1, offset: 0.4 },
+        { translate: at(1, 2), rotate, scale: '.2 .6', opacity: 0 },
+      ], { duration: 480 + Math.random() * 260, easing: 'cubic-bezier(.1,.7,.4,1)', fill: 'both' }).finished.then(() => sliver.remove(), () => sliver.remove());
+    }
+  }
+
+  /** The lamplight leans towards whoever has to act. */
+  private light(view: SeatView): void {
+    const winners = view.result?.winners;
+    for (const { seatId, slots } of view.seats) {
+      for (const slot of slots) if (slot) this.cards.get(slot.cardId)?.root.classList.toggle('lost', !!winners && !winners.includes(seatId));
+    }
+    // A shared win has no one place to shine.
+    const seatId = winners ? (winners.length === 1 ? winners[0]! : null) : view.give?.fromSeatId ?? view.turnSeatId;
+    const isOn = seatId !== null && view.phase !== 'LOBBY' && view.phase !== 'INIT_PEEK';
+    // It must not give the winner away before the cards have turned over.
+    this.pool.style.transitionDelay = winners ? 'var(--reveal)' : '';
+    this.pool.style.opacity = isOn ? '1' : '0';
+    if (!isOn) return;
+    const order = this.order(view, seatId);
+    const at = order === 0 ? { x: 0, y: this.layout.mine.y } : this.layout.opponents[view.seats.length - 1]![order - 1]!;
+    this.pool.style.translate = `${at.x}px ${at.y}px 0.3px`;
   }
 
   /** Darkens everything except these cards for a moment. */
@@ -549,7 +660,7 @@ export class Scene {
         if (!base) {
           base = make('div', 'base');
           this.bases.set(key, base);
-          this.plane.prepend(base);
+          this.pool.after(base);
         }
         const { x, y, scale } = this.slot(view, { seatId: seat.seatId, slotIndex });
         base.style.translate = `${x}px ${y}px 0.5px`;
@@ -598,6 +709,17 @@ export class Scene {
     return node && node.classList.contains('live') ? this.targets.get(node) ?? null : null;
   }
 
+  /** A card under the mouse leans towards it, and its shine follows. */
+  private readonly handleHover = (event: PointerEvent): void => {
+    if (event.pointerType !== 'mouse' || this.isReduced) return;
+    const node = (event.target as Element).closest<HTMLElement>('.card.live');
+    if (!node) return;
+    const { left, top, width, height } = node.getBoundingClientRect();
+    const [x, y] = [(event.clientX - left) / width - 0.5, (event.clientY - top) / height - 0.5];
+    node.style.setProperty('--lean', `rotateY(${(x * 20).toFixed(1)}deg) rotateX(${(-y * 16).toFixed(1)}deg)`);
+    node.style.setProperty('--glance', `${(x * -45).toFixed(0)}%`);
+  };
+
   // On press rather than release: snaps are a race.
   private readonly handlePointer = (event: PointerEvent): void => {
     const target = event.button === 0 ? this.targetOf(event) : null;
@@ -631,6 +753,8 @@ function rest(card: CardNode, { x, y, z, turn, scale, tilt }: Place): void {
   Object.assign(card.root.style, { translate: `${x}px ${y}px ${z}px`, rotate: `${turn}deg`, scale: `${scale}` });
   card.tilt.style.rotate = `x ${tilt}deg`;
   Object.assign(card.shadow.style, shadowAt(z));
+  // The lamp catches each card differently, so its shine slides as it travels.
+  card.root.style.setProperty('--shine', `${Math.round(50 + x * 0.09 - y * 0.05)}%`);
 }
 
 /** Stays on the table while the card rises, drifting and softening with height. */
@@ -643,14 +767,17 @@ function paint(front: HTMLElement, face: CardFace): void {
   const key = face.rank + face.suit;
   if (front.dataset.face === key && front.childElementCount > 0) return;
   front.dataset.face = key;
-  front.className = `side front ${isRed(face) ? 'red' : 'black'}${face.rank === 'JOKER' ? ' joker' : ''}`;
+  front.className = `side front ${isRed(face) ? 'red' : 'black'}${face.rank === 'JOKER' ? ' joker' : ''}${isCourt(face) ? ' court' : ''}`;
   const rank = make('b', 'rank');
-  rank.textContent = face.rank === 'JOKER' ? 'JOKER' : face.rank;
-  const small = make('span', 'pip');
-  small.textContent = suitSign(face);
-  const big = make('span', 'suit');
-  big.textContent = suitSign(face);
-  front.replaceChildren(rank, small, big);
+  rank.textContent = face.rank;
+  rank.dataset.rank = face.rank;
+  const picture = (kind: string, image: string) => {
+    const node = make('span', kind);
+    node.style.setProperty('--picture', `url(${image})`);
+    return node;
+  };
+  const sign = signOf(face);
+  front.replaceChildren(picture('main', pictureOf(face)), rank, ...(sign ? [picture('pip', sign)] : []));
 }
 
 const spoken = (card: CardFace): string => (card.rank === 'JOKER' ? 'joker'
@@ -663,22 +790,26 @@ function scatter(id: string): { x: number; y: number; turn: number } {
   return { x: hash % 9 - 4, y: (hash >>> 4) % 9 - 4, turn: (hash >>> 8) % 25 - 12 };
 }
 
-/** Seen from above, fingers forward, with the palm at the origin. */
-const armPicture = (sleeve: string): string => `
+/** Seen from above, fingers forward, with the palm at the origin. A dark sleeve and glove, and a cufflink in the player's colour. */
+const armPicture = (cufflink: string): string => `
 <svg viewBox="-90 -80 180 760" width="180" height="760" aria-hidden="true">
-  <path d="M-38 92 L38 92 L62 680 L-62 680 Z" fill="${sleeve}"/>
-  <path d="M16 92 L38 92 L62 680 L26 680 Z" fill="#000" opacity=".16"/>
-  <rect x="-43" y="78" width="86" height="30" rx="10" fill="#fff"/>
-  <rect x="-43" y="96" width="86" height="12" rx="6" fill="#000" opacity=".1"/>
-  <g fill="#e9b48a" stroke="#a86f48" stroke-width="2.5" stroke-linejoin="round">
-    <path d="M-26 86 C-30 60 -40 40 -38 14 L38 14 C40 40 30 60 26 86 Z"/>
+  <defs>
+    <linearGradient id="sleeve"><stop offset="0" stop-color="#08090b"/><stop offset=".35" stop-color="#2b2e34"/><stop offset="1" stop-color="#0a0b0d"/></linearGradient>
+    <linearGradient id="glove"><stop offset="0" stop-color="#16110f"/><stop offset=".4" stop-color="#57443b"/><stop offset="1" stop-color="#1b1412"/></linearGradient>
+  </defs>
+  <path d="M-38 92 L38 92 L62 680 L-62 680 Z" fill="url(#sleeve)"/>
+  <rect x="-41" y="74" width="82" height="26" rx="6" fill="#e9e8e3"/>
+  <rect x="-41" y="92" width="82" height="8" fill="#000" opacity=".3"/>
+  <circle cx="27" cy="86" r="6" fill="${cufflink}" stroke="#d9dde1" stroke-width="2"/>
+  <g fill="url(#glove)" stroke="#0c0807" stroke-width="2" stroke-linejoin="round">
+    <path d="M-26 80 C-30 60 -40 40 -38 14 L38 14 C40 40 30 60 26 80 Z"/>
     <rect x="-39" y="-42" width="19" height="70" rx="9.5" transform="rotate(-7 -30 10)"/>
     <rect x="-19" y="-60" width="19" height="84" rx="9.5" transform="rotate(-2 -10 10)"/>
     <rect x="1" y="-58" width="19" height="82" rx="9.5" transform="rotate(3 10 10)"/>
     <rect x="21" y="-40" width="18" height="66" rx="9" transform="rotate(9 30 10)"/>
   </g>
-  <path d="M-24 68 L-58 26" stroke="#a86f48" stroke-width="25" stroke-linecap="round"/>
-  <path d="M-24 68 L-58 26" stroke="#e9b48a" stroke-width="20" stroke-linecap="round"/>
-  <path d="M-30 22 C-34 40 -26 60 -22 82 L22 82 C28 60 34 40 31 22 Z" fill="#e9b48a"/>
-  <path d="M-16 34 C-6 40 8 40 18 34" fill="none" stroke="#a86f48" stroke-width="2" stroke-linecap="round" opacity=".5"/>
+  <path d="M-24 66 L-58 26" stroke="#0c0807" stroke-width="24" stroke-linecap="round"/>
+  <path d="M-24 66 L-58 26" stroke="#3b2d27" stroke-width="20" stroke-linecap="round"/>
+  <path d="M-30 20 C-34 40 -26 58 -22 74 L22 74 C28 58 34 40 31 20 Z" fill="#3b2d27"/>
+  <path d="M-20 24 L-16 54 M0 22 L0 54 M20 24 L16 54" stroke="#15100e" stroke-width="2" stroke-linecap="round" opacity=".7"/>
 </svg>`;

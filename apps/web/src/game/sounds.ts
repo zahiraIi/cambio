@@ -1,7 +1,7 @@
 import type { MoveLogEntry, SeatView } from '@cambio/engine';
-import { CROSS_MS, GLIDE, REACH_MS, SLAP_MS } from './scene.ts';
+import { CROSS_MS, FOLLOW_MS, GLIDE, REACH_MS, REVEAL_GAP_MS, SLAP_MS } from './scene.ts';
 
-export type Sound = 'slide' | 'place' | 'slap' | 'fan' | 'shuffle' | 'wrong' | 'turn' | 'cambio' | 'win' | 'lose';
+export type Sound = 'slide' | 'place' | 'slap' | 'fan' | 'shuffle' | 'wrong' | 'turn' | 'cambio' | 'win' | 'lose' | 'tap' | 'thud';
 export interface Cue { sound: Sound; delayMs: number }
 
 /** Recordings, in `public/sounds`. One of each list is picked at random. The other sounds are generated. */
@@ -17,6 +17,9 @@ const DEAL_GAP_MS = 75;
 /** A card is heard landing just before it comes to rest. */
 const LANDING_MS = GLIDE.duration - 100;
 
+/** How long the cards take to turn over at the end. The result is held back until then. */
+export const revealMs = (seats: number): number => 120 + seats * 4 * REVEAL_GAP_MS + GLIDE.duration;
+
 /** What a change to the table sounds like, timed to match how the cards move. */
 export function cuesFor(before: SeatView | null, next: SeatView, events: MoveLogEntry[]): Cue[] {
   const me = next.viewerSeatId;
@@ -30,10 +33,13 @@ export function cuesFor(before: SeatView | null, next: SeatView, events: MoveLog
       case 'DISCARDED':
         return [{ sound: 'place', delayMs: LANDING_MS }];
       case 'SWAPPED':
-        return [{ sound: 'slide', delayMs: 0 }, { sound: 'place', delayMs: LANDING_MS }];
+        return [{ sound: 'slide', delayMs: 0 }, { sound: 'place', delayMs: LANDING_MS }, { sound: 'place', delayMs: LANDING_MS + FOLLOW_MS }];
       case 'BLIND_SWAPPED':
       case 'KING_SWAPPED':
-        return [{ sound: 'slide', delayMs: 180 }, { sound: 'slide', delayMs: 420 }, { sound: 'place', delayMs: 180 + CROSS_MS - 100 }];
+        return [
+          { sound: 'slide', delayMs: 120 }, { sound: 'slide', delayMs: 420 },
+          { sound: 'place', delayMs: 120 + CROSS_MS * 0.88 }, { sound: 'thud', delayMs: 120 + CROSS_MS * 0.88 },
+        ];
       case 'SNAPPED':
         return [{ sound: 'slap', delayMs: REACH_MS + SLAP_MS }];
       case 'SNAP_FAILED': {
@@ -49,7 +55,7 @@ export function cuesFor(before: SeatView | null, next: SeatView, events: MoveLog
       case 'SHOWDOWN':
         return [
           { sound: 'fan', delayMs: LANDING_MS + 150 },
-          { sound: next.result!.winners.includes(me) ? 'win' : 'lose', delayMs: LANDING_MS + 800 },
+          { sound: next.result!.winners.includes(me) ? 'win' : 'lose', delayMs: revealMs(next.seats.length) },
         ];
       default:
         return [];
@@ -73,6 +79,8 @@ const TUNES: Partial<Record<Sound, Note[]>> = {
   lose: [note(440, 0, 0.5, 0.12), note(349, 0.18, 0.8, 0.12)],
   // The thud under the slap of the card.
   slap: [note(95, 0, 0.14, 0.5)],
+  thud: [note(70, 0, 0.16, 0.3)],
+  tap: [note(1250, 0, 0.04, 0.05, 'triangle'), note(210, 0, 0.06, 0.12)],
 };
 const VOLUME: Record<keyof typeof CLIPS, number> = { slide: 0.3, place: 0.5, slap: 1, fan: 0.5, shuffle: 0.45 };
 

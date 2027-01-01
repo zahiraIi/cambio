@@ -21,6 +21,7 @@ export default function Page() {
 
         <h2>What other players see</h2>
         <p>The name and avatar you pick, how you play, and your score.</p>
+        <p>The leaderboard is public. If you’ve signed in, picked a name and won a game against other people, it shows your name, avatar, wins and games played. Guests aren’t listed.</p>
 
         <h2>Cookies</h2>
         <p>One set of cookies keeps you signed in. Your browser also remembers your game settings.</p>
@@ -31,7 +32,7 @@ export default function Page() {
         <h2>Deleting your information</h2>
         <p>It is kept until you ask for it to be deleted. To ask, or for any privacy question, <a href="https://github.com/zahiraIi/cambio/issues">open an issue on GitHub</a> with the name you play under. Issues are public, so leave out your email address. You can also remove Cambio’s access in your Google account settings.</p>
 
-        <p className="note">Last updated 22 December 2026.</p>
+        <p className="note">Last updated 1 January 2027.</p>
       </article>
     </main>
   );
