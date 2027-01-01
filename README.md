@@ -50,7 +50,7 @@ When a card is discarded, anyone can throw away a card of the same rank, even ou
 - The first correct snap wins, and only one counts for each discard.
 - A wrong snap costs you an extra card and a 3-second wait. With eight cards you take no more, but get only one guess per discard.
 - Snap someone else's card and you give them one of yours.
-- Once you've drawn a card, you have to play it before you can snap.
+- Be quick. Once the next player takes a card, from either pile, it's too late to snap.
 
 ### Winning
 

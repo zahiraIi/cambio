@@ -46,7 +46,8 @@ describe('snapping your own card', () => {
   it('accepts a snap sent before an unrelated move landed', () => {
     const s = opened();
     const late = snap(s, 's2', 0, { expectedSeq: s.seq });
-    expect(run(run(s, 's1', draw).nextState, 's2', late).nextState.phase).toBe('DECIDE');
+    const missed = run(s, 's0', snap(s, 's0', 1)).nextState;
+    expect(run(missed, 's2', late).nextState.snapWindow!.claimed).toBe(true);
   });
 
   it('a losing wrong-rank snap costs nothing', () => {
@@ -144,10 +145,34 @@ describe('rejected snaps', () => {
     });
   });
 
-  it('rejects while holding a drawn card', () => {
-    const s = run(opened(), 's1', draw).nextState;
-    rejects(s, 's1', snap(s, 's1', 0), 'FINISH_DRAW_FIRST');
-    expect(run(s, 's2', snap(s, 's2', 0)).nextState.phase).toBe('DECIDE');
+  describe('racing a draw', () => {
+    it.each(['DRAW_DECK', 'DRAW_DISCARD'])('%s first ends snapping for everyone, at no cost', (type) => {
+      const s = opened();
+      const drawn = run(s, 's1', { type }).nextState;
+      expect(drawn.snapWindow).toBeNull();
+      for (const seat of ['s0', 's1', 's2']) {
+        rejects(drawn, seat, snap(s, seat, 0), 'SNAP_REJECTED');
+        rejects(drawn, seat, snap(s, seat, 1), 'SNAP_REJECTED');
+      }
+    });
+
+    it('still draws from the deck when a snap lands first', () => {
+      const s = opened();
+      const late = { ...draw, expectedSeq: s.seq };
+      const snapped = run(s, 's2', snap(s, 's2', 0)).nextState;
+      expect(run(snapped, 's1', late).nextState).toMatchObject({ phase: 'DECIDE', drawn: { source: 'DECK', seatId: 's1' } });
+      const giving = run(s, 's2', snap(s, 's0', 0)).nextState;
+      rejects(giving, 's1', late, 'PLAY_PAUSED');
+    });
+
+    it('takes the discard unless a snap has covered it', () => {
+      const s = opened();
+      const late = { type: 'DRAW_DISCARD', expectedSeq: s.seq };
+      const missed = run(s, 's2', snap(s, 's2', 1)).nextState;
+      expect(label(run(missed, 's1', late).nextState.drawn!.card)).toBe('5C');
+      const snapped = run(s, 's2', snap(s, 's2', 0)).nextState;
+      rejects(snapped, 's1', late, 'INVALID_TARGET');
+    });
   });
 
   it('puts a card on the pile that nobody may take until the next discard', () => {
@@ -347,14 +372,5 @@ describe('emptying a hand', () => {
     const paused = run(s, 's0', snap(s, 's1', 0)).nextState;
     expect(paused.phase).toBe('GIVE');
     expect(hand(run(paused, 's0', give(0)).nextState, 's1')).toEqual(['2H']);
-  });
-
-  it('ends the match while a card is held', () => {
-    const s = script(opened([['5H'], FIVES[1]!], ['9C']), ['s1', draw]);
-    const end = run(s, 's0', snap(s, 's0', 0)).nextState;
-    expect(end.result).toMatchObject({ reason: 'HAND_CLEARED', winners: ['s0'] });
-    expect(end).toMatchObject({ phase: 'SHOWDOWN', deadlineMs: null });
-    expect(label(end.drawn!.card)).toBe('9C');
-    expectFullDeck(end);
   });
 });

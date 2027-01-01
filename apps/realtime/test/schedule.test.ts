@@ -41,6 +41,9 @@ describe('nextDue', () => {
     expect(nextDue(record)).toEqual({ kind: 'BOT_TURN', atMs: 12_000 });
     record.bots.snap = { seatId: 'bot-2', atMs: 11_500, key: 'k', cmd: null };
     expect(nextDue(record)).toEqual({ kind: 'BOT_SNAP', atMs: 11_500 });
+    // A draw would end the chance to snap.
+    record.bots.turn.atMs = 11_500;
+    expect(nextDue(record)).toEqual({ kind: 'BOT_SNAP', atMs: 11_500 });
   });
 });
 
@@ -56,12 +59,20 @@ describe('planBots', () => {
     const at = (rng: () => number, scale = 1) => {
       const record = soloRecord();
       record.state = humanTurn(record.state, 20_000);
+      record.state.snapWindow!.claimed = true;
       planBots(record, 20_000, rng, scale);
       return record.bots.turn!;
     };
     expect(at(() => 0)).toMatchObject({ seatId: 'bot-1', atMs: 21_000 });
     expect(at(() => 0.999).atMs).toBeLessThanOrEqual(22_000);
     expect(at(half, 0).atMs).toBe(20_000);
+  });
+
+  it('leaves time to snap before a bot draws', () => {
+    const record = soloRecord();
+    record.state = humanTurn(record.state, 20_000);
+    planBots(record, 20_000, () => 0, 1);
+    expect(record.bots.turn!.atMs).toBe(21_500);
   });
 
   it('has bots look at two cards each, one bot at a time', () => {
@@ -93,7 +104,7 @@ describe('planBots', () => {
     record.state = humanTurn(record.state, 20_000);
     record.log.push({ seq: record.state.seq, type: 'BLIND_SWAPPED', atMs: 20_000, seatId: 'me' });
     planBots(record, 20_000, () => 0, 1);
-    expect(record.bots.turn!.atMs).toBe(21_000 + DELAYS.watchMs.BLIND_SWAPPED!);
+    expect(record.bots.turn!.atMs).toBe(21_500 + DELAYS.watchMs.BLIND_SWAPPED!);
   });
 
   it("keeps a bot's delay when others act", () => {

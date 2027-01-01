@@ -43,10 +43,11 @@ function planTurn(record: RoomRecord, seats: Seat[], nowMs: number, rng: Rng, sc
   if (bots.turn?.key === key) return;
   const last = record.log.at(-1);
   const watchMs = last?.seq === state.seq ? DELAYS.watchMs[last.type] ?? 0 : 0;
-  const thinkMs = isLooking
-    ? DELAYS.botLookMs + watchMs
-    : DELAYS.botTurnMinMs + rng() * (DELAYS.botTurnMaxMs - DELAYS.botTurnMinMs) + watchMs;
-  bots.turn = { seatId: actor.seatId, atMs: Math.round(nowMs + thinkMs * scale), key, cmd: null };
+  const turnMs = DELAYS.botTurnMinMs + rng() * (DELAYS.botTurnMaxMs - DELAYS.botTurnMinMs);
+  // A draw ends snapping, so leave time for it.
+  const canSnap = state.phase === 'DRAW' && state.snapWindow?.claimed === false;
+  const thinkMs = isLooking ? DELAYS.botLookMs : canSnap ? Math.max(turnMs, DELAYS.botSnapMs) : turnMs;
+  bots.turn = { seatId: actor.seatId, atMs: Math.round(nowMs + (thinkMs + watchMs) * scale), key, cmd: null };
 }
 
 function planSnap(record: RoomRecord, seats: Seat[], nowMs: number, rng: Rng, scale: number): void {

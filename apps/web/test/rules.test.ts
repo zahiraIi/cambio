@@ -226,14 +226,20 @@ group('snapping messages', () => {
     expect(snapHint(see(open, 'ana'))).toBe('Snap open. Tap any card you think is a 2');
     expect(snapHint(see(open, 'ben'))).toBe('Snap open. Tap any card you think is a 2, before you draw');
     const drawn = click(open, 'ben', { kind: 'deck' });
-    expect(snapHint(see(drawn, 'ana'))).toBe('Snap open. Tap any card you think is a 2');
-    expect(snapHint(see(drawn, 'ben'))).toBe('You’ve drawn, so you can’t snap until you play that card');
+    expect(snapHint(see(drawn, 'ana'))).toBe('');
+    expect(snapHint(see(drawn, 'ben'))).toBe('');
+    expect(clickOn(see(drawn, 'ana'), slot('ana', 0), null)).toBeNull();
   });
 
   it('say who got there first', () => {
     const entry = { seq: 1, type: 'SNAPPED', atMs: 0, seatId: 'ben' } as const;
     expect(whyNot(see(open), 'SNAP_REJECTED', [entry])).toBe('ben snapped first.');
     expect(whyNot(see(open), 'SNAP_REJECTED', [entry, { ...entry, type: 'DISCARDED' }])).toBe('Too late to snap that one.');
+    expect(whyNot(see(open), 'SNAP_REJECTED', [entry, { ...entry, type: 'DREW_DECK' }])).toBe('ben drew first.');
+    expect(whyNot(see(open, 'ben'), 'SNAP_REJECTED', [{ ...entry, type: 'DREW_DECK' }])).toBe('You drew first.');
+    // Taking a discard that has just been covered.
+    expect(whyNot(see(open, 'ana'), 'INVALID_TARGET', [entry])).toBe('ben snapped first.');
+    expect(whyNot(see(open), 'INVALID_TARGET', [{ ...entry, type: 'DISCARDED' }])).toBe('You can’t do that right now.');
     expect(whyNot(see(open), 'SOMETHING_ELSE', [])).toBe('You can’t do that right now.');
   });
 

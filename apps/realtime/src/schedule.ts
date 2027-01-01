@@ -16,7 +16,7 @@ export const DELAYS = {
     BLIND_SWAPPED: 1.5 * SECOND, KING_SWAPPED: 1.5 * SECOND, SNAPPED: 1 * SECOND, SNAP_FAILED: 1 * SECOND,
     GAVE_CARD: 0.8 * SECOND, PEEKED: 0.8 * SECOND,
   } as Partial<Record<LogType, number>>,
-  /** Gives people the first chance to snap. */
+  /** Gives people the first chance to snap. Bots do not draw any sooner either. */
   botSnapMs: 1.5 * SECOND,
   /** How long a lobby waits for people who are not connected. Long enough to go and send someone the link. */
   lobbyAwayMs: 10 * MINUTE,
@@ -42,8 +42,9 @@ export function nextDue(record: RoomRecord): Due | null {
   const { state, bots, settlement } = record;
   const due: Due[] = [];
   if (state.deadlineMs !== null) due.push({ kind: 'TIMEOUT', atMs: state.deadlineMs });
-  if (bots.turn) due.push({ kind: 'BOT_TURN', atMs: bots.turn.atMs });
+  // Before a turn due at the same moment, whose draw would end snapping.
   if (bots.snap) due.push({ kind: 'BOT_SNAP', atMs: bots.snap.atMs });
+  if (bots.turn) due.push({ kind: 'BOT_TURN', atMs: bots.turn.atMs });
   if (settlement) due.push({ kind: 'SETTLE', atMs: settlement.nextAtMs });
   if (state.phase === 'LOBBY') {
     for (const [seatId, sinceMs] of Object.entries(record.awaySinceMs)) {

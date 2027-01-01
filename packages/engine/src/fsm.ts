@@ -98,7 +98,9 @@ function checkAllowed(state: RoomState, cmd: EngineCommand, ctx: CommandCtx): Re
   if (cmd.type === 'SNAP_ATTEMPT') return SNAP_PHASES.includes(state.phase) ? null : 'WRONG_PHASE';
   // Everyone picks at once, and no card can move meanwhile.
   if (cmd.type === 'PEEK_INITIAL') return state.phase === 'INIT_PEEK' ? null : 'WRONG_PHASE';
-  if (cmd.expectedSeq !== state.seq) return 'STALE_SEQ';
+  // A snap may land just before a draw. The draw still counts, unless the snap covered the discard it wanted.
+  const isDraw = cmd.type === 'DRAW_DECK' || cmd.type === 'DRAW_DISCARD';
+  if (!isDraw && cmd.expectedSeq !== state.seq) return 'STALE_SEQ';
   if (cmd.type === 'START_GAME') return state.phase === 'LOBBY' ? null : 'WRONG_PHASE';
   if (cmd.type === 'GIVE_CARD') return state.phase === 'GIVE' ? null : 'WRONG_PHASE';
   if (state.phase !== TURN_PHASE[cmd.type]) return 'WRONG_PHASE';
@@ -235,6 +237,8 @@ function drawDeck(
   const card = drawFromDeck(draft, events, nowMs);
   markKnown(card, draft.turnSeatId!);
   draft.drawn = { card, source: 'DECK', seatId: draft.turnSeatId! };
+  // Whoever acts first wins: a draw from either pile ends snapping.
+  draft.snapWindow = null;
   log(draft, events, nowMs, { type: 'DREW_DECK', seatId: draft.turnSeatId, ...(timedOut && { timedOut }) });
   enterPhase(draft, 'DECIDE', nowMs);
   return null;
@@ -245,7 +249,6 @@ function drawDiscard(draft: RoomState, nowMs: number, events: EngineEvent[]): Re
   const card = draft.discard.pop();
   if (!card) return 'INVALID_TARGET';
   draft.drawn = { card, source: 'DISCARD', seatId: draft.turnSeatId! };
-  // The card to match has left the pile.
   draft.snapWindow = null;
   log(draft, events, nowMs, {
     type: 'DREW_DISCARD', seatId: draft.turnSeatId, card: { rank: card.rank, suit: card.suit },
