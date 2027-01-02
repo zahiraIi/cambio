@@ -214,10 +214,10 @@ describe('rejected snaps', () => {
 
     it('leaves time to snap the very last discard', () => {
       const s = last();
-      expect(s).toMatchObject({ phase: 'LAST_SNAP', turnSeatId: null, deadlineMs: NOW + 6000, result: null });
+      expect(s).toMatchObject({ phase: 'LAST_SNAP', turnSeatId: null, deadlineMs: NOW + 4000, result: null });
       rejects(s, 's0', draw, 'WRONG_PHASE');
-      rejects(s, null, { type: 'TIMEOUT' }, 'NOT_EXPIRED', NOW + 5999);
-      const done = run(s, null, { type: 'TIMEOUT' }, NOW + 6000);
+      rejects(s, null, { type: 'TIMEOUT' }, 'NOT_EXPIRED', NOW + 3999);
+      const done = run(s, null, { type: 'TIMEOUT' }, NOW + 4000);
       expect(done.nextState).toMatchObject({ phase: 'SHOWDOWN', result: { reason: 'CAMBIO' } });
       expect(entries(done)).toMatchObject([{ type: 'SHOWDOWN', timedOut: true }]);
     });
@@ -235,7 +235,7 @@ describe('rejected snaps', () => {
     it('does not end early for a wrong snap', () => {
       const s = last();
       const r = run(s, 's0', snap(s, 's0', 0), NOW + 1000).nextState;
-      expect(r).toMatchObject({ phase: 'LAST_SNAP', deadlineMs: NOW + 6000 });
+      expect(r).toMatchObject({ phase: 'LAST_SNAP', deadlineMs: NOW + 4000 });
       expect(hand(r, 's0')).toHaveLength(5);
       expect(run(r, 's2', snap(r, 's2', 1), NOW + 2000).nextState.phase).toBe('SHOWDOWN');
     });

@@ -2,6 +2,7 @@
 
 import { type FormEvent, useState } from 'react';
 import type { Me } from '../cosmetics.ts';
+import { Still } from '../room/Still.tsx';
 import { call } from './api.ts';
 import { Face } from './Face.tsx';
 
@@ -24,6 +25,8 @@ export function PickName({ me, next }: { me: Me; next: string }) {
   };
   return (
     <main className="sign-in">
+      <Still />
+      <strong className="logo">Cambio</strong>
       <form className="panel" onSubmit={save}>
         <span className="big-face"><Face {...me.avatarConfig} /></span>
         <h2>Pick your name</h2>

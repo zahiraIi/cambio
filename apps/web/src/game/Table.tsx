@@ -4,15 +4,17 @@ import { MAX_SEATS, MIN_SEATS, SNAP_PAUSE_MS, type MoveLogEntry, type SeatView, 
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type Me, themeOf } from '../cosmetics.ts';
 import { Avatar } from './Avatar.tsx';
-import { Connection, type GameOptions } from './connection.ts';
-import { CARD, type Layout, project, SHORT, SHORT_SCREEN, slotPlace, TALL, WIDE } from './layout.ts';
+import { Connection, type GameOptions, type Handlers, type Link } from './connection.ts';
+import type { Frame } from '../room/camera.ts';
+import type { Coach } from './lesson.ts';
+import { CARD, type Layout, layoutFor, project, slotPlace, WIDE } from './layout.ts';
 import {
   alertFor, buttonsFor, clickOn, describe, hostOf, type Move, nameOf, promptFor, snapHint, tagFor, type Target, type Tone, whyNot,
 } from './rules.ts';
 import { RulesButton } from './RulesSheet.tsx';
 import { Scene } from './scene.ts';
 import { SoundButton } from './SoundButton.tsx';
-import { cuesFor, SoundBox } from './sounds.ts';
+import { cuesFor, revealMs, SoundBox } from './sounds.ts';
 import { TurnPhone } from './TurnPhone.tsx';
 import { WaitingRoom } from './WaitingRoom.tsx';
 
@@ -22,6 +24,8 @@ const NOTE_MS = 3500;
 /** A double click must not turn into a wrong snap. */
 const SNAP_GUARD_MS = 450;
 const ABILITY_PEEK_MS = 5000;
+/** A small knock in the hand, on phones that can. */
+const buzz = (pattern: number | number[]) => navigator.vibrate?.(pattern);
 
 interface Tag { text: string; tone: Tone; key: number }
 interface Props {
@@ -29,12 +33,20 @@ interface Props {
   me: Me;
   /** Set when playing only against bots, which starts at once. */
   start: GameOptions | null;
+  /** Set for the lesson, which takes the place of the server. */
+  openLesson?: ((handlers: Handlers) => Link) | undefined;
   settings: GameOptions;
   onChange: (part: Partial<GameOptions>) => void;
   onLeave: (reason?: string) => void;
   onAgain: () => void;
   /** Moves to the table opened for playing again. */
   onMove: (room: string) => void;
+  /** Set when the camera is on its way to the seat, so the cards wait for it. */
+  isArriving: boolean;
+  /** Where the table is on the screen. */
+  onFrame: (frame: Frame) => void;
+  /** Called when the table turns out to be waiting, or under way, and as people come and go. */
+  onStage: (isWaiting: boolean, others: number) => void;
 }
 
 /** Shows something for a while, then clears it. Showing something else starts over. */
@@ -50,11 +62,11 @@ function useBrief<T>(ms: number): [T | null, (value: T) => void] {
   return [value, show];
 }
 
-export function Table({ room, me, start, settings, onChange, onLeave, onAgain, onMove }: Props) {
+export function Table({ room, me, start, openLesson, settings, onChange, onLeave, onAgain, onMove, isArriving, onFrame, onStage }: Props) {
   const areaRef = useRef<HTMLDivElement>(null);
   const planeRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
-  const connection = useRef<Connection>(null);
+  const connection = useRef<Link>(null);
   const sounds = useRef<SoundBox>(null);
   /** When each peeked card goes face down, by card id. */
   const shownUntil = useRef(new Map<string, number>());
@@ -66,6 +78,7 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const isAskingAgain = useRef(false);
 
   const [view, setView] = useState<SeatView | null>(null);
+  const [coach, setCoach] = useState<Coach | null>(null);
   const [away, setAway] = useState<string[]>([]);
   const [again, setAgain] = useState<{ room: string; seatId: string } | null>(null);
   const [log, setLog] = useState<MoveLogEntry[]>([]);
@@ -87,16 +100,25 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     const area = areaRef.current!;
     const fit = () => {
       const { clientWidth: width, clientHeight: height } = area;
-      const next = matchMedia(SHORT_SCREEN).matches ? SHORT : width / height < 1.05 ? TALL : WIDE;
+      const next = layoutFor(width, height);
+      const scale = Math.min(width / next.width, height / next.height);
       setLayout(next);
-      setZoom(Math.min(width / next.width, height / next.height));
+      setZoom(scale);
+      const { left, top } = area.getBoundingClientRect();
+      onFrame({
+        layout: next, width: innerWidth, height: innerHeight, zoom: scale,
+        x: left + width / 2, y: top + height / 2 + (next.centreY - next.height / 2) * scale,
+      });
     };
     const observer = new ResizeObserver(fit);
     observer.observe(area);
+    // The window can grow without the table's space changing.
+    addEventListener('resize', fit);
     fit();
     scene.current = new Scene(planeRef.current!, WIDE);
     return () => {
       observer.disconnect();
+      removeEventListener('resize', fit);
       scene.current?.destroy();
     };
   }, []);
@@ -148,7 +170,13 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       setLog((old) => (isSnapshot ? events : [...old, ...events]));
       if (isSnapshot) return;
       for (const event of events) {
-        if (event.type === 'SNAP_FAILED' && event.seatId === next.viewerSeatId) showMiss(event);
+        const isMine = event.seatId === next.viewerSeatId;
+        if (event.type === 'SNAP_FAILED' && isMine) {
+          showMiss(event);
+          buzz([40, 50, 90]);
+        }
+        if (event.type === 'SNAPPED' && isMine) buzz(35);
+        if (event.type === 'CAMBIO_CALLED') buzz([20, 60, 20]);
         const tag = tagFor(event);
         if (tag && event.seatId) {
           const { seatId } = event;
@@ -160,11 +188,12 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
           }), TAG_MS));
         }
         const news = alertFor(next, event);
-        if (news) showAlert(news);
+        // The caller's nameplate says so for the rest of the round.
+        if (news && event.type !== 'CAMBIO_CALLED') showAlert(news);
       }
     };
 
-    const link = new Connection(room, start, {
+    const handlers: Handlers = {
       onView,
       onPeek: (peek) => reveals.set(`${peek.seatId}:${peek.slotIndex}`, Date.now() + peek.durationMs),
       onRematch: (next, seatId) => {
@@ -174,7 +203,9 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       onRefused: (reason) => showNote(whyNot(latest, reason, recent)),
       onConnected: setIsConnected,
       onEnded: (reason) => leave.current(reason),
-    });
+      onCoach: setCoach,
+    };
+    const link = openLesson ? openLesson(handlers) : new Connection(room, start, handlers);
     connection.current = link;
     return () => {
       link.close();
@@ -186,8 +217,18 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const send = (move: Move) => {
     if (move.type === 'SNAP_ATTEMPT' && Date.now() - lastSentMs.current < SNAP_GUARD_MS) return;
     lastSentMs.current = Date.now();
+    sounds.current!.play([{ sound: 'tap', delayMs: 0 }]);
+    buzz(8);
     if (!connection.current!.send(move)) showNote('Not connected. Trying again.');
   };
+
+  /** What a click does. The lesson allows one thing at a time, and points to it. */
+  const clickFor = (target: Target) => {
+    const click = view && clickOn(view, target, chosen);
+    if (!coach || !click) return click;
+    return click.kind === 'move' && coach.allows(click.move) ? { ...click, isPrompted: true } : null;
+  };
+  const buttons = view ? buttonsFor(view).filter(({ move }) => !coach || coach.allows(move)) : [];
 
   useLayoutEffect(() => {
     const current = scene.current!;
@@ -196,10 +237,13 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     if (!view) return;
     // Settles cards into a new layout. Does nothing when they are already in place.
     current.update(view, [], (id) => (shownUntil.current.get(id) ?? 0) > Date.now());
-    current.setClicks((target) => clickOn(view, target, chosen), chosen);
+    current.setClicks(clickFor, chosen);
     current.onPress = (target: Target) => {
-      const click = clickOn(view, target, chosen);
-      if (click?.kind === 'choose') setChosen(click.slot);
+      const click = clickFor(target);
+      if (click?.kind === 'choose') {
+        setChosen(click.slot);
+        sounds.current!.play([{ sound: 'tap', delayMs: 0 }]);
+      }
       if (click?.kind === 'move') send(click.move);
     };
   });
@@ -209,6 +253,13 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
   const isHost = host === view?.viewerSeatId;
   const isShared = !start && view && view.seats.filter((seat) => !seat.isBot).length > 1;
   const bots = view ? Math.min(settings.bots, MAX_SEATS - view.seats.length) : 0;
+
+  const others = view ? view.seats.length - 1 + (isWaiting && isHost ? bots : 0) : null;
+  useEffect(() => {
+    // Against bots there is nobody to wait for, so sit down at once.
+    if (start) onStage(false, start.bots);
+    else if (others !== null) onStage(isWaiting, others);
+  }, [isWaiting, others]);
 
   const changeSound = (isOn: boolean) => {
     setIsSoundOn(isOn);
@@ -226,20 +277,28 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
     if (!isAskingAgain.current) showNote('This table has closed. Leave and make a new one.');
   };
   const prompt = () => {
+    if (coach?.say) return coach.say;
     if (!view) return 'Joining the table';
     if (!isWaiting) return promptFor(view, chosen);
     if (!isHost) return `Waiting for ${host ? nameOf(view, host) : 'the host'} to start`;
     return view.seats.length > 1 ? 'Start when everyone’s here' : 'Invite someone, or start with bots';
   };
 
+  const isLastRound = !!view?.cambio && !view.result;
+  const hint = () => {
+    if (!isConnected) return 'Connection lost. Reconnecting';
+    if (coach) return coach.why;
+    return note ?? (view ? snapHint(view) || (isLastRound ? 'Last round' : '') : '');
+  };
+
   return (
-    <main className={`game${isReduced ? ' calm' : ''}${isWaiting ? ' lobby' : ''}`} style={themeOf(me)}>
+    <main className={`game${isReduced ? ' calm' : ''}${isWaiting ? ' lobby' : ''}${view?.phase === 'SHOWDOWN' ? ' over' : ''}${isLastRound ? ' last' : ''}${openLesson ? ' lesson' : ''}${isArriving && !isReduced ? ' arriving' : ''}`} style={{ ...themeOf(me), '--reveal': `${revealMs(view?.seats.length ?? 0)}ms` } as CSSProperties}>
       <header>
         <strong className="logo">Cambio</strong>
         {!isWaiting && <button className="quiet" aria-expanded={isLogOpen} onClick={() => setIsLogOpen(!isLogOpen)}>Moves</button>}
         <SoundButton isOn={isSoundOn} onChange={changeSound} />
-        <RulesButton className="quiet" isPlaying={!isWaiting} />
-        <button className="quiet" onClick={quit}>Leave</button>
+        <RulesButton className="quiet" isPlaying={!isWaiting && !openLesson} />
+        <button className="quiet" onClick={quit}>{openLesson ? 'Skip' : 'Leave'}</button>
       </header>
 
       <div className="area" ref={areaRef}>
@@ -275,23 +334,22 @@ export function Table({ room, me, start, settings, onChange, onLeave, onAgain, o
       <footer>
         <div className="words">
           <p className="prompt" role="status">{prompt()}</p>
-          <p className="hint">
-            {!isConnected ? 'Connection lost. Reconnecting' : note ?? (view ? snapHint(view) : '')}
-          </p>
+          <p className="hint">{hint()}</p>
           {view?.phase === 'LAST_SNAP' && (
             <span className="wait" style={{ animationDuration: `${Math.max(0, view.deadlineMs! - Date.now())}ms` }} />
           )}
         </div>
         <div className="buttons">
-          {view && buttonsFor(view).map(({ text, move, isMain }) => (
-            <button key={text} className={`button${isMain ? ' main' : ''}`} onClick={() => send(move)}>{text}</button>
+          {buttons.map(({ text, move, isMain }) => (
+            <button key={text} className={`button${isMain || coach ? ' main' : ''}`} onClick={() => send(move)}>{text}</button>
           ))}
+          {coach?.next && <button className="button main" onClick={coach.next.go}>{coach.next.text}</button>}
           {isWaiting && isHost && (
             <button className="button main" disabled={view.seats.length + bots < MIN_SEATS}
               onClick={() => send({ type: 'START_GAME', botCount: bots, botDifficulty: settings.skill })}>Start game</button>
           )}
           {view?.phase === 'SHOWDOWN' && (
-            <button className="button main" onClick={playAgain}>{again ? `Join ${nameOf(view, again.seatId)} again` : 'Play again'}</button>
+            <button className="button main" onClick={playAgain}>{again ? `Join ${nameOf(view, again.seatId)} again` : openLesson ? 'Play a real game' : 'Play again'}</button>
           )}
         </div>
       </footer>
@@ -324,7 +382,7 @@ function Plate({ view, seat, layout, order, tag }: {
   const seen = view.phase === 'INIT_PEEK' && seat.slots.filter((slot) => slot?.knownByViewer).length;
   const style = { left: at.x, top: at.y } as CSSProperties;
   return (
-    <div className={`plate${isMine ? ' mine' : ''}${isActing ? ' acting' : ''}${hasWon ? ' won' : ''}`} style={style}>
+    <div className={`plate${isMine ? ' mine' : ''}${isActing ? ' acting' : ''}${hasWon ? ' won' : ''}${view.cambio?.callerSeatId === seat.seatId ? ' called' : ''}`} style={style}>
       <span className="face">
         <Avatar name={seat.displayName} seatIndex={seat.seatIndex} isBot={seat.isBot} config={seat.cosmetics?.avatarConfig} />
         {isActing && view.deadlineMs && (

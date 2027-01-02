@@ -3,9 +3,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { tablePath } from '../table-code.ts';
+import { Still } from '../room/Still.tsx';
 import { call, goToGoogle } from './api.ts';
-
-const BACKDROP = [['K', '♠'], ['A', '♥'], ['J', '♦'], ['7', '♣'], ['Q', '♠'], ['9', '♥']];
 
 interface Props {
   hasGoogle: boolean;
@@ -36,10 +35,8 @@ export function SignIn({ hasGoogle, isGuest, hasFailed, table }: Props) {
 
   return (
     <main className="sign-in">
-      <div className="backdrop" aria-hidden="true">
-        {BACKDROP.map(([rank, suit]) => <span key={rank}><b>{rank}</b><i>{suit}</i></span>)}
-      </div>
-      <h1>Cambio</h1>
+      <Still />
+      <h1 className="logo">Cambio</h1>
       <section className="panel">
         {table && <p>You’re invited to table <b>{table}</b>.</p>}
         <p>{isGuest ? 'Sign in to keep your guest games on every device.' : 'Remember your cards. Finish with the lowest hand.'}</p>

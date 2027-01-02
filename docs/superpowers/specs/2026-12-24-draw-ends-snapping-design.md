@@ -13,7 +13,7 @@ snapping on it, but drawing from the deck did not, and a draw that lost the race
 - Taking the discard fails if a snap has covered it, and the player is told who snapped first. A wrong snap covers nothing,
   so it does not get in the way.
 - A bot waits at least 1.5 seconds before drawing while a snap is possible. Bots also snap after 1.5 seconds, and go first.
-- The 6 seconds to snap the last discard are unchanged.
+- The time to snap the last discard is not affected. It has since gone from 6 seconds to 4.
 
 ## Approaches
 
