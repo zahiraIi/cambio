@@ -250,26 +250,26 @@ export const REASONS: Record<string, string> = {
   ROOM_FULL: 'That’s more than six at the table. Choose fewer bots.',
   STALE_SEQ: 'The table changed just before that. Try again.',
   PLAY_PAUSED: 'Wait for the card to be given.',
-  FINISH_DRAW_FIRST: 'Play your drawn card before you snap.',
   HAND_LOCKED: 'That hand is locked, because its player called Cambio.',
   SNAP_PAUSED: 'Wrong card. Wait a moment before you snap again.',
   HAND_FULL: 'With 8 cards you get one guess for each discard.',
   UNAVAILABLE: 'The server couldn’t save that move. Try again.',
 };
 
-/** Why a move was refused. Says who won when a snap came second. */
+/** Why a move was refused. Says who won when a snap or a draw came second. */
 export function whyNot(view: SeatView | null, reason: string, log: MoveLogEntry[]): string {
+  const last = log.findLast((entry) => ['SNAPPED', 'DISCARDED', 'SWAPPED', 'DREW_DECK', 'DREW_DISCARD'].includes(entry.type));
+  const winner = view && last?.seatId ? nameOf(view, last.seatId) : null;
+  if (winner && last!.type === 'SNAPPED' && ['SNAP_REJECTED', 'INVALID_TARGET'].includes(reason)) return `${winner} snapped first.`;
   if (reason !== 'SNAP_REJECTED') return REASONS[reason] ?? 'You can’t do that right now.';
-  const last = log.findLast((entry) => ['SNAPPED', 'DISCARDED', 'SWAPPED', 'DREW_DISCARD'].includes(entry.type));
-  return view && last?.type === 'SNAPPED' ? `${nameOf(view, last.seatId!)} snapped first.` : 'Too late to snap that one.';
+  return winner && last!.type.startsWith('DREW') ? `${winner} drew first.` : 'Too late to snap that one.';
 }
 
 /** Tells the player that they can snap, or why they cannot. */
 export function snapHint(view: SeatView): string {
-  if (!view.snap?.open || !['DRAW', 'DECIDE', 'ABILITY', 'LAST_SNAP'].includes(view.phase)) return '';
+  if (!view.snap?.open || !['DRAW', 'ABILITY', 'LAST_SNAP'].includes(view.phase)) return '';
   if (isLocked(view, view.viewerSeatId)) return 'Your hand is locked';
   const isMyTurn = view.turnSeatId === view.viewerSeatId;
-  if (view.drawn?.seatId === view.viewerSeatId) return 'You’ve drawn, so you can’t snap until you play that card';
   if (isMyTurn && view.phase === 'ABILITY' && view.ability!.ability !== 'LOOKING') return '';
   const rank = view.snap.rank === 'JOKER' ? 'joker' : view.snap.rank;
   const article = ['A', '8'].includes(rank) ? 'an' : 'a';

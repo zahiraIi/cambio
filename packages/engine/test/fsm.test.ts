@@ -220,7 +220,7 @@ describe('turns', () => {
     const s = two(['5C']);
     rejects(s, 's1', draw, 'NOT_YOUR_TURN');
     rejects(s, 's0', toss, 'WRONG_PHASE');
-    rejects(s, 's0', { ...draw, expectedSeq: 9 }, 'STALE_SEQ');
+    rejects(s, 's0', { ...cambio, expectedSeq: 9 }, 'STALE_SEQ');
     rejects(s, 'ghost', draw, 'NOT_SEATED');
     rejects(s, 's0', { type: 'GIVE_CARD', ownSlotIndex: 0 }, 'WRONG_PHASE');
     const holding = run(s, 's0', draw).nextState;

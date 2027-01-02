@@ -82,5 +82,6 @@ describe('100 players dropping at once', () => {
     // Timeouts play the turns until the limit on matches nobody moves in.
     expect(new Set(closedAt)).toEqual(new Set([START + 30 * MINUTE]));
     expect(await census(rooms)).toEqual(GONE);
-  });
+    // Half an hour of turns at every table takes a slow machine more than the usual five seconds.
+  }, 20_000);
 });

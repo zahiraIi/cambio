@@ -54,7 +54,7 @@ describe('sounds', () => {
 
   it('follow a card being drawn and kept', () => {
     expect(sounds(drawn())).toEqual(['slide']);
-    expect(sounds(step(drawn().after, 'ana', { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 0 }))).toEqual(['slide', 'place']);
+    expect(sounds(step(drawn().after, 'ana', { type: 'SWAP_DRAWN_WITH_SLOT', slotIndex: 0 }))).toEqual(['slide', 'place', 'place']);
   });
 
   it('call Cambio, then tell each player how it ended', () => {

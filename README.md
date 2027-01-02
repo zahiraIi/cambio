@@ -50,11 +50,11 @@ When a card is discarded, anyone can throw away a card of the same rank, even ou
 - The first correct snap wins, and only one counts for each discard.
 - A wrong snap costs you an extra card and a 3-second wait. With eight cards you take no more, but get only one guess per discard.
 - Snap someone else's card and you give them one of yours.
-- Once you've drawn a card, you have to play it before you can snap.
+- Be quick. Once the next player takes a card, from either pile, it's too late to snap.
 
 ### Winning
 
-Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap or snap your cards, though they can still look, and you can't snap either. Everyone else gets one more turn and can still snap. After the last discard there are 6 seconds left to snap it, then all cards are turned over. The lowest total wins, but the caller loses ties.
+Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap or snap your cards, though they can still look, and you can't snap either. Everyone else gets one more turn and can still snap. After the last discard there are 4 seconds left to snap it, then all cards are turned over. The lowest total wins, but the caller loses ties.
 
 Get rid of your last card and you win at once.
 

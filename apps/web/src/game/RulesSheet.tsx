@@ -58,13 +58,13 @@ export function RulesButton({ className, isPlaying = false }: { className: strin
           <ul>
             <li>When a card is discarded, anyone can tap a card of the same rank to throw it away too. The first correct one wins, and only one snap counts for each discard.</li>
             <li>Get it wrong and you take an extra card, and wait 3 seconds before you can try again.</li>
-            <li>Snap before you draw. Once you’re holding a new card, you have to play it first.</li>
+            <li>Be quick. Once the next player takes a card, it’s too late to snap.</li>
             <li>Snap someone else’s card and you give them one of yours.</li>
             <li>Get rid of your last card and you win at once.</li>
           </ul>
 
           <h3>Calling Cambio</h3>
-          <p>Think you’re lowest? Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap or snap your cards, and you can’t snap either. Everyone else gets one more turn and can still snap. After the last discard there are 6 seconds left to snap it, then all cards are turned over. If you tie for lowest, you lose the tie.</p>
+          <p>Think you’re lowest? Call Cambio at the start of your turn, instead of taking a card. Your hand is then locked, so nobody can swap or snap your cards, and you can’t snap either. Everyone else gets one more turn and can still snap. After the last discard there are 4 seconds left to snap it, then all cards are turned over. If you tie for lowest, you lose the tie.</p>
 
           <p>A small dot marks a card you’ve seen.</p>
         </div>

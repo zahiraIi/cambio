@@ -8,7 +8,7 @@ const cardCount = (seat: Seat): number => seat.slots.filter((card) => card !== n
 
 /**
  * Snaps race on `discardSeq`: commands are applied one at a time, so the first valid one claims
- * the window and later ones are rejected. Only a wrong rank is penalised, and with a full hand, which
+ * the window and later ones are rejected, as are any after the next draw. Only a wrong rank is penalised, and with a full hand, which
  * has no room for a penalty card, there is one guess for each discard.
  */
 export function snapAttempt(
@@ -19,7 +19,6 @@ export function snapAttempt(
   if (!snapWindow || snapWindow.claimed || snapWindow.discardSeq !== cmd.discardSeq) {
     return 'SNAP_REJECTED';
   }
-  if (draft.drawn?.seatId === snapperId) return 'FINISH_DRAW_FIRST';
   if (isLocked(draft, snapperId) || isLocked(draft, cmd.targetSeatId)) return 'HAND_LOCKED';
   const snapper = findSeat(draft, snapperId)!;
   const miss = draft.snapMisses?.[snapperId];

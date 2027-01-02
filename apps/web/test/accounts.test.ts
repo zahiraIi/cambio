@@ -5,6 +5,7 @@ import { decodeJwt, jwtVerify } from 'jose';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Auth, createAuth } from '../src/server/auth.ts';
 import { type Db, openNeon } from '../src/server/db.ts';
+import { getStandings, hasPlayed, monthStart, TOP } from '../src/server/leaderboard.ts';
 import { openLocal } from '../src/server/local-db.ts';
 import { receiveMatch } from '../src/server/matches.ts';
 import { getOrCreateProfile, getStats, NameTakenError, streakOf, updateProfile } from '../src/server/profiles.ts';
@@ -264,4 +265,68 @@ it('mints a short token the game server accepts', async () => {
   const { payload } = await jwtVerify(token, new TextEncoder().encode(SECRET), { issuer: 'cambio-web', audience: 'cambio-realtime' });
   expect(payload).toMatchObject({ sub: user.id, username: profile.username, isGuest: true, avatarConfig: profile.avatarConfig });
   expect(decodeJwt(token).exp! - decodeJwt(token).iat!).toBe(300);
+});
+
+describe('leaderboard', () => {
+  const join = async (name: string, isPicked = true) => {
+    const user = await new Browser().useGoogle(`g-${name}`, name);
+    await getOrCreateProfile(db, user);
+    if (isPicked) await updateProfile(db, user.id, { username: name });
+    return user.id;
+  };
+  const human = (userId: string, placement: number) => ({ userId, score: placement, placement });
+  const names = async (since: Date | null = null, viewer: string | null = null) =>
+    (await getStandings(db, since, viewer)).map(({ rank, username, wins, games }) => [rank, username, wins, games]);
+
+  it('ranks by wins, then by fewer games, and shares a rank for equal records', async () => {
+    const [ann, bea, cal, dan] = [await join('Ann'), await join('Bea'), await join('Cal'), await join('Dan')];
+    await play('m1', [human(ann, 1), human(bea, 2)]);
+    await play('m2', [human(ann, 1), human(bea, 2)]);
+    await play('m3', [human(bea, 1), human(ann, 2)]);
+    await play('m4', [human(dan, 1), human(cal, 2)]);
+    await play('m5', [human(cal, 1), human(dan, 2)]);
+    expect(await names()).toEqual([[1, 'Ann', 2, 3], [2, 'Cal', 1, 2], [2, 'Dan', 1, 2], [4, 'Bea', 1, 3]]);
+  });
+
+  it('leaves out every game with a bot in it', async () => {
+    const [ann, bea] = [await join('Ann'), await join('Bea')];
+    await play('solo', [human(ann, 1), { score: 9, placement: 2 }]);
+    await play('mixed', [human(ann, 1), human(bea, 2), { score: 9, placement: 3 }]);
+    expect(await names()).toEqual([]);
+    expect(await hasPlayed(db, ann)).toBe(true);
+  });
+
+  it('leaves out guests and names nobody picked, but counts beating them', async () => {
+    const [ann, zed] = [await join('Ann'), await join('Zed', false)];
+    const guest = await new Browser().playAsGuest();
+    await getOrCreateProfile(db, guest);
+    await updateProfile(db, guest.id, { username: 'Visitor' });
+    await play('m1', [human(guest.id, 1), human(ann, 2)]);
+    await play('m2', [human(zed, 1), human(ann, 2)]);
+    await play('m3', [human(ann, 1), human(guest.id, 2)]);
+    expect(await names()).toEqual([[1, 'Ann', 1, 3]]);
+    expect(await hasPlayed(db, 'nobody')).toBe(false);
+  });
+
+  it('can count only this month', async () => {
+    const [ann, bea] = [await join('Ann'), await join('Bea')];
+    await play('old', [human(ann, 1), human(bea, 2)], '2026-12-31T23:59:59.000Z');
+    await play('new', [human(bea, 1), human(ann, 2)], '2027-01-01T00:00:00.000Z');
+    expect(await names(monthStart(new Date('2027-01-20T12:00:00Z')))).toEqual([[1, 'Bea', 1, 1]]);
+  });
+
+  it('adds the viewer below the top', async () => {
+    const [ann, me] = [await join('Ann'), await join('Zoe')];
+    const others = Array.from({ length: TOP }, (_, i) => `p${String(i).padStart(2, '0')}`);
+    await db.insert(schema.user).values(others.map((id) => ({ id, name: id, email: `${id}@example.com` })));
+    for (const id of others) await getOrCreateProfile(db, { id, name: id });
+    await db.update(schema.playerProfiles).set({ hasPickedName: true });
+    await play('mine', [human(me, 1), human(ann, 2)]);
+    await play('lost', [human(ann, 1), human(me, 2)]);
+    for (const id of others) await play(`w-${id}`, [human(id, 1), human(ann, 2)]);
+    const standings = await getStandings(db, null, me);
+    expect(standings).toHaveLength(TOP + 1);
+    expect(standings.at(-1)).toMatchObject({ rank: TOP + 1, username: 'Zoe', isMe: true });
+    expect(await getStandings(db, null, null)).toHaveLength(TOP);
+  }, 20_000);
 });

@@ -1,4 +1,5 @@
 import type { C2S, MoveLogEntry, S2C, SeatView } from '@cambio/engine';
+import type { Coach } from './lesson.ts';
 import type { Move } from './rules.ts';
 
 const SERVER = process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:8787';
@@ -22,7 +23,11 @@ export interface Handlers {
   onRefused: (reason: string) => void;
   onConnected: (isConnected: boolean) => void;
   onEnded: (reason: string) => void;
+  /** Only in the lesson. */
+  onCoach?: (coach: Coach) => void;
 }
+/** What the table plays through: a room on the server, or the lesson. `send` returns false if there is no connection. */
+export interface Link { send: (move: Sent) => boolean; close: () => void }
 
 class SignedOutError extends Error {
   override message = 'You’ve been signed out. Refresh the page to sign in again.';
@@ -44,7 +49,7 @@ export async function createRoom(jokers: boolean): Promise<string> {
 }
 
 /** One player's connection to a room, kept open until `close`. */
-export class Connection {
+export class Connection implements Link {
   private socket: WebSocket | null = null;
   private view: SeatView | null = null;
   private attempts = 0;
@@ -60,7 +65,6 @@ export class Connection {
     void this.open();
   }
 
-  /** Returns false if there is no connection to send on. */
   send(move: Sent): boolean {
     return this.post(move) !== null;
   }

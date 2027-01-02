@@ -78,7 +78,7 @@ export function randomMove(s: RoomState, rng: Rng, o: { cambioFrom: number; snap
   }
   if (s.snapWindow && !s.snapWindow.claimed && rng() < (s.phase === 'LAST_SNAP' ? 0.5 : o.snapChance)) {
     const unlocked = s.seats.filter((x) => x.seatId !== s.cambio?.callerSeatId);
-    const snappers = unlocked.filter((x) => !mustWait(s, x, o.nowMs ?? 0) && !(s.drawn && x.seatId === turn));
+    const snappers = unlocked.filter((x) => !mustWait(s, x, o.nowMs ?? 0));
     const targets = unlocked.flatMap((x) => occupied(x).map((i) => ({ x, i, card: x.slots[i]! })));
     // Half the time aim at a real match, so successful snaps are common too.
     const matches = targets.filter((t) => t.card.rank === s.snapWindow!.rank);
